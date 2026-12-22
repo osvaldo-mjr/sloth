@@ -1,0 +1,26 @@
+# An answer copied from a browser: the HTML Format fragment of plano/prova/copia-do-navegador/html-format.txt,
+# between its StartFragment and EndFragment comments, with every style attribute removed.
+# Heading, emoji, inline code, a nested list, an ordered list, a code block, a table and a link.
+== html
+<h2>Como configurar o leitor</h2><p>Feito ✅ O leitor usa <strong>1,7 GB</strong> de memória RAM da placa e o comando <code>npm run lan</code> continua igual. Faça três coisas:</p><ul><li>Abra o arquivo de configuração</li><li>Troque a velocidade:<ul><li>1,2 para textos longos</li><li>1,5 para revisar</li></ul></li><li>Salve e aperte o atalho 🎉</li></ul><p>Depois, nesta ordem:</p><ol><li>Feche o programa antigo</li><li>Abra o novo</li></ol><pre><code class="language-python">def falar(texto):
+    return motor.create(texto, voice="pf_dora")</code></pre><table><thead><tr><th>Motor</th><th>Velocidade</th></tr></thead><tbody><tr><td>Processador</td><td>3x</td></tr><tr><td>Placa de vídeo</td><td>17x</td></tr></tbody></table><p>Mais em <a href="https://github.com/thewh1teagle/kokoro-onnx">kokoro-onnx</a>.</p>
+== spoken
+Como configurar o leitor >> heading
+Feito O leitor usa 1,7 GB de memória ram da placa e o comando npm run lan continua igual. >> sentence
+Faça três coisas: >> paragraph
+Abra o arquivo de configuração >> item
+Troque a velocidade: >> item
+1,2 para textos longos >> item
+1,5 para revisar >> item
+Salve e aperte o atalho >> paragraph
+Depois, nesta ordem: >> paragraph
+1. Feche o programa antigo >> item
+2. Abra o novo >> paragraph
+trecho de código >> paragraph
+Motor >> cell
+Velocidade >> line
+Processador >> cell
+3x >> line
+Placa de vídeo >> cell
+17x >> paragraph
+Mais em kokoro-onnx. >> end

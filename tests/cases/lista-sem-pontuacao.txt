@@ -1,0 +1,14 @@
+# A list written as plain lines, with no markers and no punctuation: each real line break is a pause of its own.
+== text
+Faça três coisas:
+
+Abra o arquivo de configuração
+Troque a velocidade
+Salve e aperte o atalho
+Depois, feche o programa antigo
+== spoken
+Faça três coisas: >> paragraph
+Abra o arquivo de configuração >> line
+Troque a velocidade >> line
+Salve e aperte o atalho >> line
+Depois, feche o programa antigo >> end

@@ -1,0 +1,5 @@
+# Only decoration: emoji and a rule line. Nothing is said.
+== text
+✅ 🎉
+---
+== spoken

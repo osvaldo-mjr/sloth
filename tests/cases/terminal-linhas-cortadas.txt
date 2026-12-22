@@ -1,0 +1,13 @@
+# A terminal wrapped this paragraph at 60 columns, with its two-space indent: it is one sentence, said without a
+# pause where the terminal broke it. A two-item list follows with the same indent.
+== text
+  O leitor usa a placa de vídeo para preparar a fala e deixa o
+  processador livre para o resto do trabalho que você faz no
+  computador.
+
+  - Abra o arquivo
+  - Salve
+== spoken
+O leitor usa a placa de vídeo para preparar a fala e deixa o processador livre para o resto do trabalho que você faz no computador. >> paragraph
+Abra o arquivo >> item
+Salve >> end

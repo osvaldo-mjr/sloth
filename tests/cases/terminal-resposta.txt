@@ -1,0 +1,50 @@
+# The same answer as navegador-resposta, as markdown a terminal assistant prints: it must sound the same.
+# Heading, emoji, bold, inline code, bullets with a nested pair, a numbered list, a fenced block, a pipe table,
+# and a last line with a markdown link.
+== text
+## Como configurar o leitor
+
+Feito ✅ O leitor usa **1,7 GB** de memória RAM da placa e o comando `npm run lan` continua igual. Faça três coisas:
+
+- Abra o arquivo de configuração
+- Troque a velocidade:
+  - 1,2 para textos longos
+  - 1,5 para revisar
+- Salve e aperte o atalho 🎉
+
+Depois, nesta ordem:
+
+1. Feche o programa antigo
+2. Abra o novo
+
+```python
+def falar(texto):
+    return motor.create(texto, voice="pf_dora")
+```
+
+| Motor | Velocidade |
+|---|---|
+| Processador | 3x |
+| Placa de vídeo | 17x |
+
+Mais em [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx).
+== spoken
+Como configurar o leitor >> heading
+Feito O leitor usa 1,7 GB de memória ram da placa e o comando npm run lan continua igual. >> sentence
+Faça três coisas: >> paragraph
+Abra o arquivo de configuração >> item
+Troque a velocidade: >> item
+1,2 para textos longos >> item
+1,5 para revisar >> item
+Salve e aperte o atalho >> paragraph
+Depois, nesta ordem: >> paragraph
+1. Feche o programa antigo >> item
+2. Abra o novo >> paragraph
+trecho de código >> paragraph
+Motor >> cell
+Velocidade >> line
+Processador >> cell
+3x >> line
+Placa de vídeo >> cell
+17x >> paragraph
+Mais em kokoro-onnx. >> end
