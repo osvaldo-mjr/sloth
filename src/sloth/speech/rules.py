@@ -1,0 +1,135 @@
+"""Cleans one piece of text: takes out what a listener should not hear, and leaves what is left as it was written.
+
+`clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
+"""
+
+import re
+import unicodedata
+
+# -- what counts as an emoji, a decoration or an arrow ------------------------------------------------------------
+# The one place that decides it, by Unicode ranges. There is no emoji library on purpose: these ranges are the
+# pictographs an assistant writes, and a symbol missing here is added here.
+
+_EMOJI = (
+    (0x1F000, 0x1FAFF),  # pictographs, emoticons, transport, flags' regional letters, skin tones
+    (0x2600, 0x27BF),  # miscellaneous symbols and dingbats: ☀ ⚠ ✅ ✔ ❌ ❤ ✨ ★
+    (0x231A, 0x231B), (0x2328, 0x2328), (0x23CF, 0x23CF), (0x23E9, 0x23FA),  # ⌚ ⌛ ⌨ ⏏ ⏩ … ⏺
+    (0x3030, 0x3030), (0x303D, 0x303D), (0x3297, 0x3297), (0x3299, 0x3299),  # 〰 〽 ㊗ ㊙
+)
+_TRAVELS_WITH_EMOJI = (
+    (0xFE00, 0xFE0F),  # variation selectors: ⚠ followed by one is drawn as ⚠️
+    (0x20E3, 0x20E3),  # the keycap around 1️⃣, which leaves its digit
+    (0xE0100, 0xE01EF),  # variation selectors supplement
+)  # the zero-width joiner and the tag letters of a subdivision flag go with the zero-width characters
+_DECORATION = (
+    (0x2500, 0x25FF),  # box drawing, blocks and geometric shapes: ─ │ ┌ █ ■ ● ◦ ▶
+    (0x2B00, 0x2BFF),  # ⬛ ⬜ ⭐ ⭕
+    (0x2022, 0x2023), (0x2043, 0x2043), (0x2219, 0x2219),  # bullets • ‣ ⁃ ∙
+)
+# Below the pictographs, every symbol Unicode names an arrow: → ⇒ ➜ ➡ ⬅ ↩ ...
+_ARROWS = frozenset(chr(c) for c in range(0x2190, 0x2C00) if "ARROW" in unicodedata.name(chr(c), ""))
+
+
+def _within(char: str, ranges: tuple[tuple[int, int], ...]) -> bool:
+    return any(low <= ord(char) <= high for low, high in ranges)
+
+
+def _is_emoji(char: str) -> bool:
+    return _within(char, _EMOJI) and char not in _ARROWS
+
+
+def _is_decoration(char: str) -> bool:
+    return _within(char, _DECORATION) and char not in _ARROWS
+
+
+# -- the steps, in order -----------------------------------------------------------------------------------------
+
+
+def _compose(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def _drop_invisible(text: str) -> str:
+    """Zero-width and control characters out; whitespace stays for the last step to collapse."""
+    return "".join(c for c in text if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf"))
+
+
+def _drop_emoji(text: str) -> str:
+    return "".join(" " if _is_emoji(c) else "" if _within(c, _TRAVELS_WITH_EMOJI) else c for c in text)
+
+
+_ARROW = "(?:[" + re.escape("".join(sorted(_ARROWS))) + "]|-+>|=+>)"
+_ARROW_RUN = re.compile(rf"\s*{_ARROW}(?:\s*{_ARROW})*\s*")
+
+
+def _arrows_to_commas(text: str) -> str:
+    """`A → B` is `A, B`. An arrow at the very start or end of the text is simply removed."""
+    return _ARROW_RUN.sub(lambda m: "" if m.start() == 0 or m.end() == len(text) else ", ", text)
+
+
+def _drop_decoration(text: str) -> str:
+    return "".join(" " if _is_decoration(c) else c for c in text)
+
+
+_MARKDOWN = (
+    (re.compile(r"!\[([^\]]*)\]\([^)]*\)"), r"\1"),  # ![alt](url) is its alt
+    (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),  # [text](url) is its text
+    # emphasis opens on something other than its own marker, so a run like ***** is left for _drop_symbol_runs
+    (re.compile(r"\*\*([^*].*?)\*\*"), r"\1"),
+    (re.compile(r"(?<!\w)__([^_].*?)__(?!\w)"), r"\1"),
+    (re.compile(r"~~([^~].*?)~~"), r"\1"),
+    (re.compile(r"(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?![\w*])"), r"\1"),  # *x*, but 2*3 stays
+    (re.compile(r"(?<![\w_])_(?![\s_])(.+?)(?<!\s)_(?![\w_])"), r"\1"),  # _x_, but snake_case stays
+    (re.compile(r"`"), ""),
+    (re.compile(r"^\s*#+(?:\s+|$)"), ""),  # a heading's leading #, but C# stays
+)
+
+
+def _drop_markdown(text: str) -> str:
+    for pattern, replacement in _MARKDOWN:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# the host, without www., then the rest of the address up to a space, leaving punctuation that ends the sentence
+_BARE_ADDRESS = re.compile(r"https?://(?:www\.)?([^\s/?#:]+?)(?::\d+)?(?:[/?#]\S*?)?(?=[.,;:!?)\]\"']*(?:\s|$))")
+
+
+def _addresses_to_hosts(text: str) -> str:
+    return _BARE_ADDRESS.sub(r"link \1", text)
+
+
+_SYMBOL_RUN = re.compile(r"[-=_*~#]{3,}")
+
+
+def _drop_symbol_runs(text: str) -> str:
+    return _SYMBOL_RUN.sub(" ", text)
+
+
+def _collapse_whitespace(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _nothing_to_say(text: str) -> str:
+    return text if any(c.isalnum() for c in text) else ""
+
+
+_STEPS = (
+    _compose,
+    _drop_invisible,
+    _drop_emoji,
+    _arrows_to_commas,
+    _drop_decoration,
+    _drop_markdown,
+    _addresses_to_hosts,
+    _drop_symbol_runs,
+    _collapse_whitespace,
+    _nothing_to_say,
+)
+
+
+def clean(text: str) -> str:
+    """One piece of text in, the same text without what is not read; "" when nothing is left to say."""
+    for step in _STEPS:
+        text = step(text)
+    return text
