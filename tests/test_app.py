@@ -1,5 +1,6 @@
 """The shortcut's decision, the pronunciation table, the error notices and the short tone, all against fakes."""
 
+import logging
 import os
 import threading
 import time
@@ -175,6 +176,23 @@ def test_each_reader_error_becomes_its_tray_message():
     assert describe_error(PortAudioError("x")) == texts.NO_SOUND
     assert describe_error(InvalidArgument("cuda")) == "Não consegui usar a placa de vídeo"
     assert describe_error(ValueError("x")) == texts.READING_FAILED
+
+
+def test_failures_are_logged_without_the_text_they_were_reading(caplog):
+    secret = "seg" + "redo"  # built here, so no source line a trace quotes holds it
+
+    def broken_capture():
+        raise KeyError(secret)
+
+    rig = Rig()
+    rig.app = App(rig.settings, rig.reader, broken_capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
+                  rig.saved.append)
+    with caplog.at_level(logging.INFO):
+        rig.app.on_hotkey()
+        rig.app.on_error(ValueError(f"Nothing to synthesize, {secret!r} produced no phonemes"))
+    assert "KeyError" in caplog.text and "ValueError" in caplog.text
+    assert secret not in caplog.text
+    assert rig.notices == [texts.READING_FAILED, texts.READING_FAILED]
 
 
 def test_the_error_handler_notifies_and_never_raises():

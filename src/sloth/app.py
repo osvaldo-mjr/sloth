@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
 
-from sloth import paths, texts
+from sloth import logfile, paths, texts
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.speech import prepare
@@ -142,8 +143,9 @@ class App:
                     self._beep()
                     return
                 segments = prepare(captured.html, captured.text, self._pronunciations())
-            except Exception:
-                _log.exception("the selection could not be captured or prepared")
+            except Exception as error:
+                # Traced without the message: an error raised while preparing may quote the text.
+                _log.error("the selection could not be captured or prepared\n%s", logfile.trace(error))
                 self._say(texts.READING_FAILED)
                 return
             if not segments:
@@ -152,12 +154,14 @@ class App:
             if self.settings.keep_last_reading:
                 try:
                     self._record(captured, segments)
-                except Exception:
-                    _log.warning("the last reading could not be written", exc_info=True)
+                except Exception as error:
+                    _log.warning("the last reading could not be written\n%s", logfile.trace(error))
             self._reader.start(segments, self.settings.speed)
 
     def on_error(self, error: Exception) -> None:
-        """Called by the reader on its own thread: says what went wrong and does nothing else."""
+        """Called by the reader on its own thread: logs the error without its message, which may quote the text being
+        read, and says what went wrong."""
+        _log.warning("a reading failed\n%s", logfile.trace(error))
         self._say(describe_error(error))
 
     def set_speed(self, speed: float) -> None:
@@ -195,7 +199,7 @@ def main() -> int:
     from sloth.win.keys import HotkeyListener, HotkeyTaken
     from sloth.win.power import never_throttle
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logfile.set_up(paths.log_file(), sys.stderr)  # under pythonw sys.stderr is None: then only the file
     if not instance.acquire():
         return 0
     never_throttle()
