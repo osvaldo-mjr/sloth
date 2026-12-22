@@ -1,7 +1,13 @@
-"""capture_selection against a fake clipboard: what is read aloud, and that what the person had copied is put back."""
+"""What a capture reads aloud and what it gives back: capture_selection against a fake clipboard, and the decisions of the
+clipboard module that settle what survives (which formats are kept, what happens when Windows refuses one), with Win32 faked."""
+
+import logging
+
+import pytest
 
 from sloth.capture import Captured, capture_selection
-from sloth.win.clipboard import ClipboardBusy
+from sloth.win import clipboard as real_clipboard
+from sloth.win.clipboard import ClipboardBusy, ClipboardRefused
 
 CF_TEXT = 1
 CF_DIB = 8
@@ -10,12 +16,13 @@ HTML = 0xC0A1  # stands for the registered "HTML Format"
 
 
 class FakeClipboard:
-    """Holds formats and a sequence number like the real one, counts restores, and raises ClipboardBusy when told to."""
+    """Holds formats and a sequence number like the real one, counts restores and reads, and raises ClipboardBusy when told to."""
 
     def __init__(self, formats: list[tuple[int, bytes]]) -> None:
         self.formats = list(formats)
         self.sequence = 100
         self.restored: list[list[tuple[int, bytes]]] = []
+        self.reads: list[str] = []
         self.busy: set[str] = set()  # names of the functions that raise ClipboardBusy
         self.busy_times = 0  # how many calls in `busy` raise before they start working; 0 means always
 
@@ -49,6 +56,7 @@ class FakeClipboard:
         self.sequence += 1
 
     def read_html(self) -> bytes | None:
+        self.reads.append("html")
         self._maybe_busy("read_html")
         for fmt, data in self.formats:
             if fmt == HTML:
@@ -56,6 +64,7 @@ class FakeClipboard:
         return None
 
     def read_text(self) -> str | None:
+        self.reads.append("text")
         self._maybe_busy("read_text")
         for fmt, data in self.formats:
             if fmt == CF_UNICODETEXT:
@@ -80,13 +89,25 @@ class FakeTime:
             action()
 
 
+def run_now(work) -> None:
+    """A spawn that runs the late-copy watch on the test's own thread, to the end, before capture_selection returns."""
+    work()
+
+
+def capture(clipboard, send, clock=None, **options):
+    """capture_selection with the watch run at once, on its own clock unless the test shares one."""
+    clock = clock or FakeTime()
+    options.setdefault("spawn", run_now)
+    options.setdefault("watch_sleep", FakeTime().sleep)
+    return capture_selection(clipboard, send, sleep=clock.sleep, **options)
+
+
 BEFORE = [(CF_UNICODETEXT, "o que eu tinha copiado\0".encode("utf-16-le")), (CF_TEXT, b"o que eu tinha copiado\0")]
 
 
 def test_selection_with_html_and_text_is_returned_and_clipboard_put_back():
     clipboard = FakeClipboard(BEFORE)
-    clock = FakeTime()
-    result = capture_selection(clipboard, lambda: clipboard.copy("<p>Olá</p>", "Olá"), sleep=clock.sleep)
+    result = capture(clipboard, lambda: clipboard.copy("<p>Olá</p>", "Olá"))
     assert result == Captured(html=b"<p>Ol\xc3\xa1</p>", text="Olá")
     assert clipboard.restored == [BEFORE]
     assert clipboard.formats == BEFORE
@@ -96,7 +117,7 @@ def test_nothing_selected_returns_none_and_never_restores():
     clipboard = FakeClipboard(BEFORE)
     clock = FakeTime()
     sent = []
-    assert capture_selection(clipboard, lambda: sent.append("copy"), wait=0.5, sleep=clock.sleep) is None
+    assert capture(clipboard, lambda: sent.append("copy"), clock, wait=0.5) is None
     assert sent == ["copy"]
     assert clipboard.restored == []
     assert clipboard.formats == BEFORE
@@ -106,31 +127,28 @@ def test_nothing_selected_returns_none_and_never_restores():
 
 def test_whitespace_only_copy_returns_none_and_restores():
     clipboard = FakeClipboard(BEFORE)
-    result = capture_selection(clipboard, lambda: clipboard.copy(None, " \r\n\t "), sleep=FakeTime().sleep)
-    assert result is None
+    assert capture(clipboard, lambda: clipboard.copy(None, " \r\n\t ")) is None
     assert clipboard.restored == [BEFORE]
     assert clipboard.formats == BEFORE
 
 
 def test_text_without_html_is_returned_with_html_none():
     clipboard = FakeClipboard(BEFORE)
-    result = capture_selection(clipboard, lambda: clipboard.copy(None, "ls -la"), sleep=FakeTime().sleep)
-    assert result == Captured(html=None, text="ls -la")
+    assert capture(clipboard, lambda: clipboard.copy(None, "ls -la")) == Captured(html=None, text="ls -la")
     assert clipboard.formats == BEFORE
 
 
 def test_image_on_the_clipboard_survives():
     image = [(CF_DIB, b"dib-bytes")]
     clipboard = FakeClipboard(image)
-    result = capture_selection(clipboard, lambda: clipboard.copy(None, "legenda"), sleep=FakeTime().sleep)
-    assert result == Captured(html=None, text="legenda")
+    assert capture(clipboard, lambda: clipboard.copy(None, "legenda")) == Captured(html=None, text="legenda")
     assert clipboard.restored == [image]
     assert clipboard.formats == image
 
 
 def test_empty_clipboard_is_left_empty():
     clipboard = FakeClipboard([])
-    capture_selection(clipboard, lambda: clipboard.copy(None, "texto"), sleep=FakeTime().sleep)
+    capture(clipboard, lambda: clipboard.copy(None, "texto"))
     assert clipboard.restored == [[]]
     assert clipboard.formats == []
 
@@ -140,55 +158,100 @@ def test_busy_clipboard_returns_none():
     clipboard = FakeClipboard(BEFORE)
     clipboard.busy = {"snapshot"}
     sent = []
-    assert capture_selection(clipboard, lambda: sent.append("copy"), sleep=FakeTime().sleep) is None
+    assert capture(clipboard, lambda: sent.append("copy")) is None
     assert sent == []
     assert clipboard.restored == []
 
     # After it: the selection is not read, and what was there before is still put back.
     clipboard = FakeClipboard(BEFORE)
     clipboard.busy = {"read_html"}
-    assert capture_selection(clipboard, lambda: clipboard.copy("<p>x</p>", "x"), sleep=FakeTime().sleep) is None
+    assert capture(clipboard, lambda: clipboard.copy("<p>x</p>", "x")) is None
     assert clipboard.restored == [BEFORE]
     assert clipboard.formats == BEFORE
 
     clipboard = FakeClipboard(BEFORE)
     clipboard.busy = {"read_text"}
-    assert capture_selection(clipboard, lambda: clipboard.copy(None, "x"), sleep=FakeTime().sleep) is None
+    assert capture(clipboard, lambda: clipboard.copy(None, "x")) is None
+    assert clipboard.restored == [BEFORE]
     assert clipboard.formats == BEFORE
 
 
 def test_restore_that_finds_the_clipboard_busy_tries_again():
     clipboard = FakeClipboard(BEFORE)
     clipboard.busy, clipboard.busy_times = {"restore"}, 2
-    result = capture_selection(clipboard, lambda: clipboard.copy(None, "Olá"), sleep=FakeTime().sleep)
-    assert result == Captured(html=None, text="Olá")
+    assert capture(clipboard, lambda: clipboard.copy(None, "Olá")) == Captured(html=None, text="Olá")
     assert len(clipboard.restored) == 3
     assert clipboard.formats == BEFORE
 
 
-def test_restore_that_never_gets_the_clipboard_still_returns_what_was_captured():
+def test_restore_that_never_gets_the_clipboard_still_returns_what_was_captured(caplog):
     clipboard = FakeClipboard(BEFORE)
     clipboard.busy = {"restore"}
-    result = capture_selection(clipboard, lambda: clipboard.copy(None, "Olá"), sleep=FakeTime().sleep)
-    assert result == Captured(html=None, text="Olá")
+    with caplog.at_level(logging.WARNING, logger="sloth.capture"):
+        assert capture(clipboard, lambda: clipboard.copy(None, "Olá")) == Captured(html=None, text="Olá")
     assert len(clipboard.restored) == 4  # the first attempt and three more, each waiting up to 250 ms
+    assert "could not be put back" in caplog.text
 
 
 def test_copy_that_arrives_late_within_the_wait_is_seen():
     clipboard = FakeClipboard(BEFORE)
     clock = FakeTime()
     send = lambda: clock.at.append((0.3, lambda: clipboard.copy("<b>tarde</b>", "tarde")))
-    assert capture_selection(clipboard, send, wait=0.5, sleep=clock.sleep) == Captured(html=b"<b>tarde</b>", text="tarde")
+    assert capture(clipboard, send, clock, wait=0.5) == Captured(html=b"<b>tarde</b>", text="tarde")
     assert abs(clock.now - 0.3) < 1e-6  # it stopped waiting as soon as the copy arrived
     assert clipboard.formats == BEFORE
 
 
-def test_copy_that_arrives_after_the_wait_is_not_read_and_not_restored():
+def test_copy_that_lands_after_the_wait_is_put_back_and_not_read():
     clipboard = FakeClipboard(BEFORE)
     clock = FakeTime()
-    send = lambda: clock.at.append((0.6, lambda: clipboard.copy(None, "tarde demais")))
-    assert capture_selection(clipboard, send, wait=0.5, sleep=clock.sleep) is None
+    send = lambda: clock.at.append((0.8, lambda: clipboard.copy("<p>lento</p>", "lento")))
+    assert capture(clipboard, send, clock, wait=0.5, grace=1.0, watch_sleep=clock.sleep) is None
+    assert clipboard.restored == [BEFORE]
+    assert clipboard.formats == BEFORE
+    assert clipboard.reads == []
+    assert abs(clock.now - 0.8) < 1e-6  # the watch stopped as soon as it put the clipboard back
+    assert all(abs(s - 0.05) < 1e-9 for s in clock.slept[50:])  # after the wait, the watch looks every 50 ms
+
+
+def test_watch_that_sees_nothing_leaves_the_clipboard_untouched():
+    clipboard = FakeClipboard(BEFORE)
+    clock = FakeTime()
+    assert capture(clipboard, lambda: None, clock, wait=0.5, grace=1.0, watch_sleep=clock.sleep) is None
     assert clipboard.restored == []
+    assert clipboard.reads == []
+    assert abs(clock.now - 1.5) < 1e-6
+
+
+def test_copy_that_lands_after_the_grace_is_not_touched():
+    clipboard = FakeClipboard(BEFORE)
+    clock = FakeTime()
+    send = lambda: clock.at.append((1.6, lambda: clipboard.copy(None, "tarde demais")))
+    assert capture(clipboard, send, clock, wait=0.5, grace=1.0, watch_sleep=clock.sleep) is None
+    assert clipboard.restored == []
+
+
+def test_watch_runs_through_spawn_and_with_its_own_sleep():
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    watch_clock = FakeTime()
+    assert capture(clipboard, lambda: None, spawn=pending.append, watch_sleep=watch_clock.sleep) is None
+    assert len(pending) == 1 and watch_clock.now == 0.0  # handed off, not run on the caller's thread
+    clipboard.copy(None, "lento")
+    pending[0]()
+    assert clipboard.restored == [BEFORE]
+    assert abs(watch_clock.now - 0.05) < 1e-6
+
+
+def test_a_new_capture_cancels_the_watch_of_the_last_one():
+    # Otherwise the old watch would see the new capture's own copy and put the clipboard back under it.
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    assert capture(clipboard, lambda: None, spawn=pending.append) is None
+    assert capture(clipboard, lambda: clipboard.copy(None, "segunda"), spawn=pending.append) == Captured(None, "segunda")
+    assert clipboard.restored == [BEFORE]
+    pending[0]()  # the first watch runs late: the sequence number has moved, but it was cancelled
+    assert clipboard.restored == [BEFORE]
 
 
 def test_send_copy_that_fails_returns_none_and_touches_nothing():
@@ -197,6 +260,70 @@ def test_send_copy_that_fails_returns_none_and_touches_nothing():
     def refused() -> None:
         raise OSError(5, "SendInput refused")
 
-    assert capture_selection(clipboard, refused, sleep=FakeTime().sleep) is None
+    assert capture(clipboard, refused) is None
     assert clipboard.restored == []
     assert clipboard.formats == BEFORE
+
+
+# The clipboard module itself, where it decides what survives.
+
+@pytest.mark.parametrize("fmt", [2, 3, 9, 14, 0x80, 0x81, 0x82, 0x83, 0x8E, 0x200, 0x2FF, 0x300, 0x3FF])
+def test_handle_formats_are_not_kept(fmt):
+    assert not real_clipboard._is_plain_memory(fmt)
+
+
+@pytest.mark.parametrize("fmt", [1, 7, 8, 13, 15, 16, 17, 0xC000, 0xC2F0, 0xFFFF])
+def test_memory_formats_are_kept(fmt):
+    assert real_clipboard._is_plain_memory(fmt)
+
+
+class FakeUser32:
+    """The clipboard calls restore makes, with SetClipboardData refusing the formats it is told to refuse."""
+
+    def __init__(self, refuse: set[int]) -> None:
+        self.refuse = refuse
+        self.accepted: list[int] = []
+
+    def OpenClipboard(self, owner):
+        return 1
+
+    def CloseClipboard(self):
+        return 1
+
+    def EmptyClipboard(self):
+        self.accepted = []
+        return 1
+
+    def RegisterClipboardFormatW(self, name):
+        return 0xC2F0
+
+    def SetClipboardData(self, fmt, handle):
+        if fmt in self.refuse:
+            return None
+        self.accepted.append(fmt)
+        real_clipboard._kernel32.GlobalFree(handle)  # the fake keeps nothing, so it gives the memory back
+        return handle
+
+
+def test_a_refused_format_is_logged_and_the_others_still_go(monkeypatch, caplog):
+    user32 = FakeUser32(refuse={CF_TEXT})
+    monkeypatch.setattr(real_clipboard, "_user32", user32)
+    with caplog.at_level(logging.WARNING, logger="sloth.win.clipboard"):
+        real_clipboard.restore(BEFORE)
+    assert user32.accepted == [CF_UNICODETEXT, 0xC2F0]
+    assert "0x0001" in caplog.text
+
+
+def test_restore_that_puts_nothing_back_raises(monkeypatch, caplog):
+    monkeypatch.setattr(real_clipboard, "_user32", FakeUser32(refuse={CF_TEXT, CF_UNICODETEXT}))
+    with caplog.at_level(logging.WARNING, logger="sloth.win.clipboard"), pytest.raises(ClipboardRefused):
+        real_clipboard.restore(BEFORE)
+    assert "0x000d" in caplog.text and "0x0001" in caplog.text
+    assert issubclass(ClipboardRefused, ClipboardBusy)  # so capture tries again, and then says it could not
+
+
+def test_restore_of_nothing_needs_no_format_accepted(monkeypatch):
+    user32 = FakeUser32(refuse=set())
+    monkeypatch.setattr(real_clipboard, "_user32", user32)
+    real_clipboard.restore([])
+    assert user32.accepted == []

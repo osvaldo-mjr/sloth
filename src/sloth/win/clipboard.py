@@ -1,11 +1,13 @@
 """The Windows clipboard: keep what is on it, put it back without entering clipboard history, and read a copy's HTML and text."""
 
 import ctypes
+import logging
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
 
+_log = logging.getLogger(__name__)
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -50,6 +52,10 @@ class ClipboardBusy(OSError):
     """Another program kept the clipboard open for longer than we wait."""
 
 
+class ClipboardRefused(ClipboardBusy):
+    """The clipboard was emptied for a restore and took none of the formats back. A kind of busy, so it is retried."""
+
+
 def _is_plain_memory(fmt: int) -> bool:
     # 0x0080-0x0083 and 0x008E are the owner-display formats; 0x0200-0x03FF are private and GDI-object formats.
     return fmt not in _HANDLE_FORMATS and not 0x0080 <= fmt <= 0x0083 and fmt != 0x008E and not 0x0200 <= fmt <= 0x03FF
@@ -85,21 +91,26 @@ def _read(fmt: int) -> bytes | None:
         _kernel32.GlobalUnlock(handle)
 
 
-def _put(fmt: int, data: bytes) -> bool:
-    """Hands one format to the clipboard, already open and emptied. The memory is the system's once this succeeds."""
+def _put(fmt: int, data: bytes) -> int:
+    """Hands one format to the clipboard, already open and emptied: 0 when it was taken, else the Win32 error.
+
+    The memory is the system's once this succeeds, and is freed here when it does not.
+    """
     handle = _kernel32.GlobalAlloc(GMEM_MOVEABLE, max(len(data), 1))
     if not handle:
-        return False
+        return ctypes.get_last_error() or -1
     pointer = _kernel32.GlobalLock(handle)
     if not pointer:
+        error = ctypes.get_last_error() or -1
         _kernel32.GlobalFree(handle)
-        return False
+        return error
     ctypes.memmove(pointer, data, len(data))
     _kernel32.GlobalUnlock(handle)
     if not _user32.SetClipboardData(fmt, handle):
+        error = ctypes.get_last_error() or -1
         _kernel32.GlobalFree(handle)
-        return False
-    return True
+        return error
+    return 0
 
 
 def sequence_number() -> int:
@@ -124,12 +135,18 @@ def restore(saved: list[tuple[int, bytes]]) -> None:
     with _opened():
         if not _user32.EmptyClipboard():
             raise ClipboardBusy(ctypes.get_last_error(), "the clipboard could not be emptied")
-        if not saved:
-            return
-        for fmt, data in saved:
-            if fmt != not_for_history:
-                _put(fmt, data)  # a format Windows will not take back is skipped; the others still go
-        _put(not_for_history, b"\0\0\0\0")
+        wanted = [(fmt, data) for fmt, data in saved if fmt != not_for_history]
+        accepted = 0
+        for fmt, data in wanted:
+            if error := _put(fmt, data):  # a format Windows will not take back is skipped; the others still go
+                _log.warning("the clipboard refused format %#06x (%d bytes) on restore, error %d", fmt, len(data), error)
+            else:
+                accepted += 1
+        if wanted and not accepted:
+            # Emptied and nothing put back: the person's clipboard is gone unless the caller tries again.
+            raise ClipboardRefused(-1, f"the clipboard took none of the {len(wanted)} formats being put back")
+        if saved:
+            _put(not_for_history, b"\0\0\0\0")
 
 
 def read_html() -> bytes | None:

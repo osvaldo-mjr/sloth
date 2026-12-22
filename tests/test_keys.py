@@ -38,6 +38,17 @@ def test_parse_refuses(combo):
         parse_combo(combo)
 
 
+@pytest.mark.parametrize("combo", ["ctrl+c", "Ctrl + C", "c+ctrl", "ctrl+insert"])
+def test_parse_refuses_a_copy_chord(combo):
+    # A registered hotkey also fires on injected input: send_copy's own chord would set the shortcut off again.
+    with pytest.raises(ValueError, match="copy"):
+        parse_combo(combo)
+
+
+def test_parse_accepts_a_copy_key_with_other_modifiers():
+    assert parse_combo("ctrl+shift+c") == (MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_C)
+
+
 class FakeKeyboard:
     """Stands in for GetAsyncKeyState, SendInput and sleep: keys go up at given moments, events are recorded."""
 
@@ -96,6 +107,159 @@ def test_input_records_carry_key_up_and_extended_flags():
     assert records[0].ki.wVk == VK_RCONTROL and records[0].ki.dwFlags == 0x0002 | 0x0001  # KEYUP | EXTENDEDKEY
     assert records[1].ki.wVk == VK_C and records[1].ki.dwFlags == 0
     assert records[1].ki.wScan == 0x2E  # the scan code of C, for windows that read scan codes
+
+
+VK_INSERT = 0x2D
+INSERT = [(VK_CONTROL, True), (VK_INSERT, True), (VK_INSERT, False), (VK_CONTROL, False)]
+
+
+def test_send_copy_sends_ctrl_c_unless_told_otherwise(monkeypatch):
+    keyboard = FakeKeyboard(monkeypatch, {})
+    keys.send_copy(chord="ctrl+c")
+    assert keyboard.sent == COPY
+
+
+def test_send_copy_can_send_ctrl_insert(monkeypatch):
+    keyboard = FakeKeyboard(monkeypatch, {VK_LSHIFT: float("inf")})
+    keys.send_copy(wait_release=0.0, chord="ctrl+insert")
+    assert keyboard.sent == [(VK_LSHIFT, False)] + INSERT  # Shift+Insert would be paste: it is released first
+
+
+def test_send_copy_refuses_another_chord(monkeypatch):
+    keyboard = FakeKeyboard(monkeypatch, {})
+    with pytest.raises(ValueError):
+        keys.send_copy(chord="ctrl+v")
+    assert keyboard.sent == []
+
+
+def test_insert_is_sent_as_the_dedicated_key_not_the_keypad_one():
+    assert keys._inputs([(VK_INSERT, True)])[0].ki.dwFlags == 0x0001  # EXTENDEDKEY
+
+
+class FakeInsert:
+    """Stands in for the SendInput call itself: the first call stops after `cut` records, later calls take everything."""
+
+    def __init__(self, monkeypatch, cut: int) -> None:
+        self.cut = cut
+        self.calls: list[list[tuple[int, bool]]] = []
+        monkeypatch.setattr(keys, "_insert", self)
+
+    def __call__(self, records) -> int:
+        self.calls.append([(r.ki.wVk, not r.ki.dwFlags & 0x0002) for r in records])
+        return self.cut if len(self.calls) == 1 else len(records)
+
+
+def test_a_cut_after_ctrl_and_c_went_down_releases_both_before_raising(monkeypatch):
+    insert = FakeInsert(monkeypatch, cut=2)
+    with pytest.raises(OSError):
+        keys._send_input(COPY)
+    assert insert.calls == [COPY, [(VK_C, False), (VK_CONTROL, False)]]
+
+
+def test_a_cut_after_c_went_up_releases_ctrl(monkeypatch):
+    insert = FakeInsert(monkeypatch, cut=3)
+    with pytest.raises(OSError):
+        keys._send_input(INSERT)
+    assert insert.calls[1:] == [[(VK_CONTROL, False)]]
+
+
+def test_a_cut_before_anything_went_down_sends_nothing_more(monkeypatch):
+    insert = FakeInsert(monkeypatch, cut=1)
+    with pytest.raises(OSError):
+        keys._send_input([(VK_LSHIFT, False)] + COPY)
+    assert len(insert.calls) == 1
+
+
+def test_a_complete_send_sends_once(monkeypatch):
+    insert = FakeInsert(monkeypatch, cut=4)
+    keys._send_input(COPY)
+    assert insert.calls == [COPY]
+
+
+# The listener's thread with Win32 faked: what start and stop do when the thread misbehaves.
+
+class FakeUser32:
+    def __init__(self, register: bool = True, post: bool = True, peek=None) -> None:
+        self.register, self.post, self.peek = register, post, peek
+        self.quit = threading.Event()
+        self.unregistered = False
+
+    def PeekMessageW(self, *args):
+        if self.peek:
+            self.peek()
+        return 0
+
+    def RegisterHotKey(self, *args):
+        return int(self.register)
+
+    def UnregisterHotKey(self, *args):
+        self.unregistered = True
+        return 1
+
+    def GetMessageW(self, *args):
+        self.quit.wait(5)
+        return 0
+
+    def PostThreadMessageW(self, *args):
+        if not self.post:
+            return 0
+        self.quit.set()
+        return 1
+
+
+def test_start_and_stop_with_a_working_thread(monkeypatch):
+    user32 = FakeUser32()
+    monkeypatch.setattr(keys, "_user32", user32)
+    listener = HotkeyListener("ctrl+alt+f9", lambda: None)
+    listener.start()
+    thread = listener._thread
+    listener.stop()
+    assert not thread.is_alive() and user32.unregistered
+
+
+def test_start_raises_hotkey_taken_when_registration_is_refused(monkeypatch):
+    monkeypatch.setattr(keys, "_user32", FakeUser32(register=False))
+    with pytest.raises(HotkeyTaken):
+        HotkeyListener("ctrl+alt+f9", lambda: None).start()
+
+
+def test_an_error_while_setting_up_reaches_the_caller_of_start(monkeypatch):
+    def broken():
+        raise RuntimeError("no message queue")
+
+    monkeypatch.setattr(keys, "_user32", FakeUser32(peek=broken))
+    listener = HotkeyListener("ctrl+alt+f9", lambda: None)
+    with pytest.raises(RuntimeError, match="no message queue"):
+        listener.start()
+    assert listener._thread is None
+
+
+def test_start_gives_up_on_a_thread_that_never_answers(monkeypatch, caplog):
+    release = threading.Event()
+    user32 = FakeUser32(peek=lambda: release.wait(5))
+    monkeypatch.setattr(keys, "_user32", user32)
+    monkeypatch.setattr(keys, "_THREAD_TIMEOUT", 0.05)
+    try:
+        with pytest.raises(TimeoutError):
+            HotkeyListener("ctrl+alt+f9", lambda: None).start()
+        assert "did not answer" in caplog.text
+    finally:
+        release.set()
+        user32.quit.set()
+
+
+def test_stop_does_not_hang_when_the_quit_cannot_be_posted(monkeypatch, caplog):
+    user32 = FakeUser32(post=False)
+    monkeypatch.setattr(keys, "_user32", user32)
+    monkeypatch.setattr(keys, "_THREAD_TIMEOUT", 0.05)
+    listener = HotkeyListener("ctrl+alt+f9", lambda: None)
+    listener.start()
+    try:
+        listener.stop()
+        assert "could not be told to stop" in caplog.text
+        assert "still running" in caplog.text
+    finally:
+        user32.quit.set()
 
 
 # The real RegisterHotKey, with a combination nobody on this machine uses. No key is pressed: WM_HOTKEY is posted.
