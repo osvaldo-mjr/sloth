@@ -36,25 +36,29 @@ function Uninstall-Sloth {
     if ($found) { Start-Sleep -Seconds 1 }
 
     # "Start with Windows": through the program's own code when the environment is still there, and the
-    # registry value directly in any case, so a half-removed install does not leave it behind.
+    # registry value directly in any case, so a half-removed install does not leave it behind. Whether it was
+    # there to begin with is read first, because the program's own code may be the one that removes it.
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $hadStartup = [bool](Get-ItemProperty -Path $runKey -Name 'Sloth' -ErrorAction SilentlyContinue)
     $python = Join-Path $venv 'Scripts\python.exe'
     if (Test-Path -LiteralPath $python) {
         try {
             & $python -c "from sloth.win.startup import set_enabled; set_enabled(False)"
         } catch { }
     }
-    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $startupGone = $true
     if (Get-ItemProperty -Path $runKey -Name 'Sloth' -ErrorAction SilentlyContinue) {
         try {
             Remove-ItemProperty -Path $runKey -Name 'Sloth' -ErrorAction Stop
-            $removed.Add('"Abrir com o Windows" foi desligado')
         } catch {
+            $startupGone = $false
             $left.Add('"Abrir com o Windows" (valor Sloth em HKCU\Software\Microsoft\Windows\CurrentVersion\Run)')
         }
     }
+    if ($hadStartup -and $startupGone) { $removed.Add('"Abrir com o Windows" foi desligado') }
 
     Remove-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk') 'o atalho "Sloth" do menu Iniciar' $removed $left
-    Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') 'os arquivos da voz (em %LOCALAPPDATA%\Sloth)' $removed $left
+    Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') 'os arquivos da voz e o registro de funcionamento, sloth.log (a pasta %LOCALAPPDATA%\Sloth)' $removed $left
     Remove-Path $venv 'as bibliotecas (a pasta .venv)' $removed $left
 
     $data = Join-Path $env:APPDATA 'Sloth'
@@ -65,7 +69,10 @@ function Uninstall-Sloth {
     $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sloth'
     $inProgramsFolder = ($root.TrimEnd('\') -ieq $installed.TrimEnd('\'))
     if ($inProgramsFolder) {
+        # Set-Location moves only PowerShell's own location, not the process's: without the second line the
+        # process keeps the folder in use and Windows refuses to delete it.
         Set-Location $env:TEMP
+        [Environment]::CurrentDirectory = $env:TEMP
         Remove-Path $root 'a pasta do programa' $removed $left
     }
 
@@ -86,6 +93,18 @@ function Uninstall-Sloth {
     } elseif (-not $inProgramsFolder) {
         Say "A pasta do projeto ($root) não foi apagada; apague-a à mão se quiser."
     }
+
+    # The libraries in .venv are links into uv's cache, so removing .venv frees almost nothing. uv, its cache
+    # and any Python it downloaded stay: the person may use uv for other things, so they are not touched.
+    Write-Host ''
+    Say 'Continuam no computador, porque você pode usar o uv para outras coisas:'
+    Say '  - o uv e o cache dele (cerca de 2 GB, é onde as bibliotecas realmente ficam)'
+    Say '  - o Python que o uv tenha baixado'
+    Say 'Para apagar tudo isso, no PowerShell:'
+    Say '  uv cache clean'
+    Say '  Remove-Item -Recurse -Force (uv python dir)'
+    Say '  Remove-Item "$env:USERPROFILE\.local\bin\uv.exe", "$env:USERPROFILE\.local\bin\uvx.exe", "$env:USERPROFILE\.local\bin\uvw.exe"'
+    Say '(rode os comandos nessa ordem: o uv precisa existir para limpar o próprio cache.)'
 
     $mine = Join-Path $data 'pronuncias.txt'
     Write-Host ''
