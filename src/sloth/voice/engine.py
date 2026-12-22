@@ -11,6 +11,13 @@ if TYPE_CHECKING:
 
 SAMPLE_RATE = 24000
 
+# The model shortens the first sound of whatever it is given. Measured on 2026-12-22 with pf_dora at speed 1.3: the /k/ of
+# "criar" lasts 10 ms when the word opens a segment and 40 ms inside a sentence; the "a" of "avisar" fades in over 60 ms
+# instead of 20. A comma and a space in front restores both to what they are inside a sentence, adds about 20 ms, and
+# the silence it produces is removed by the library's own trim. ". " and "— " delayed the start by up to 100 ms; "… "
+# produced a stray sound.
+LEAD_IN = ", "
+
 
 class GpuUnavailable(RuntimeError):
     """The session did not end up on CUDAExecutionProvider."""
@@ -97,9 +104,11 @@ class KokoroEngine:
     def speak(self, text: str, speed: float) -> "np.ndarray":
         import numpy as np
 
+        if not text.strip():
+            raise NothingToSay("a segment of no visible characters has nothing to say")
         self.load()
         try:
-            samples, _rate = self._kokoro.create(text, voice=self.voice, speed=speed, lang=self.language)
+            samples, _rate = self._kokoro.create(LEAD_IN + text, voice=self.voice, speed=speed, lang=self.language)
         except ValueError as error:
             if str(error).startswith("Nothing to synthesize"):
                 # kokoro-onnx quotes the segment in its message; the text read never travels further than here.
