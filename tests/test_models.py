@@ -1,9 +1,11 @@
 """The model files: what is missing, and downloading them with a fake opener."""
 import hashlib
+import http.client
+from pathlib import Path
 
 import pytest
 
-from sloth import models
+from sloth import models, texts
 from sloth.models import ChecksumMismatch, ModelFile
 
 
@@ -51,18 +53,52 @@ def test_missing_lists_absent_and_wrong_size_only(tmp_path, monkeypatch):
 def test_good_download_is_renamed_into_place(tmp_path, monkeypatch):
     make(monkeypatch, {"a.bin": b"x" * 100})
     lines = []
-    models.fetch(tmp_path, report=lines.append, opener=lambda url: FakeResponse(b"x" * 100))
+    models.fetch(tmp_path, report=lines.append, opener=lambda url, timeout: FakeResponse(b"x" * 100))
     assert (tmp_path / "a.bin").read_bytes() == b"x" * 100
     assert [p.name for p in tmp_path.iterdir()] == ["a.bin"]
-    assert lines[0].startswith("Baixando a.bin") and lines[-1] == "Conferido."
+    assert lines[0].startswith("Baixando a.bin") and lines[-1] == texts.MODELS_CHECKED
+
+
+def test_the_download_gives_up_on_a_stalled_connection(tmp_path, monkeypatch):
+    make(monkeypatch, {"a.bin": b"x"})
+    timeouts = []
+
+    def opener(url, timeout):
+        timeouts.append(timeout)
+        return FakeResponse(b"x")
+
+    models.fetch(tmp_path, report=lambda s: None, opener=opener)
+    assert timeouts == [30]
 
 
 def test_wrong_checksum_leaves_no_file_and_raises(tmp_path, monkeypatch):
     make(monkeypatch, {"a.bin": b"x" * 100})
     with pytest.raises(ChecksumMismatch) as err:
-        models.fetch(tmp_path, report=lambda s: None, opener=lambda url: FakeResponse(b"y" * 100))
-    assert "a.bin" in str(err.value)
+        models.fetch(tmp_path, report=lambda s: None, opener=lambda url, timeout: FakeResponse(b"y" * 100))
+    assert "a.bin" in str(err.value) and str(err.value) == texts.MODELS_MISMATCH.format(name="a.bin")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("failure", [http.client.IncompleteRead(b"x"), TimeoutError("timed out"), OSError("refused"),
+                                     ChecksumMismatch("a.bin")])
+def test_a_failed_download_is_one_line_and_exit_code_1(monkeypatch, failure):
+    def fetch(directory):
+        raise failure
+
+    lines = []
+    monkeypatch.setattr(models, "fetch", fetch)
+    assert models.main(folder=lambda: None, report=lines.append) == 1
+    assert len(lines) == 1 and "\n" not in lines[0]
+
+
+def test_a_download_that_works_is_exit_code_0(monkeypatch):
+    monkeypatch.setattr(models, "fetch", lambda directory: None)
+    assert models.main(folder=lambda: None, report=lambda s: None) == 0
+
+
+def test_the_voice_files_are_found_by_their_kind():
+    model, voices = models.voice_files(Path("C:/m"))
+    assert model == Path("C:/m/kokoro-v1.0.onnx") and voices == Path("C:/m/voices-v1.0.bin")
 
 
 def test_nothing_missing_downloads_nothing(tmp_path, monkeypatch):
@@ -74,4 +110,4 @@ def test_nothing_missing_downloads_nothing(tmp_path, monkeypatch):
         raise AssertionError("must not download")
 
     models.fetch(tmp_path, report=lines.append, opener=boom)
-    assert lines == ["Os arquivos do modelo já estão no lugar."]
+    assert lines == [texts.MODELS_IN_PLACE] and texts.MODELS_IN_PLACE == "Os arquivos do modelo já estão no lugar."

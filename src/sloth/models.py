@@ -1,13 +1,17 @@
-"""The voice's two model files: noticing which are missing and downloading them, checked by sha256."""
+"""The voice's two model files: where they are, noticing which are missing, and downloading them, checked by sha256."""
 import hashlib
+import http.client
 import sys
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from sloth import texts
+
 _BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 _CHUNK = 1024 * 1024
+_TIMEOUT = 30  # seconds a stalled connection is waited for, at the start and between two chunks
 
 
 @dataclass(frozen=True)
@@ -28,8 +32,15 @@ MODEL_FILES: tuple[ModelFile, ...] = (
 
 class ChecksumMismatch(RuntimeError):
     def __init__(self, name: str) -> None:
-        super().__init__(f"O arquivo {name} chegou diferente do esperado e foi descartado.")
+        super().__init__(texts.MODELS_MISMATCH.format(name=name))
         self.name = name
+
+
+def voice_files(directory: Path) -> tuple[Path, Path]:
+    """The model and the voices, in `directory`."""
+    model = next(directory / f.name for f in MODEL_FILES if f.name.endswith(".onnx"))
+    voices = next(directory / f.name for f in MODEL_FILES if f.name.endswith(".bin"))
+    return model, voices
 
 
 def missing(directory: Path) -> list[ModelFile]:
@@ -46,15 +57,15 @@ def fetch(directory: Path, report: Callable[[str], None] = print,
           opener=urllib.request.urlopen) -> None:
     todo = missing(directory)
     if not todo:
-        report("Os arquivos do modelo já estão no lugar.")
+        report(texts.MODELS_IN_PLACE)
         return
     directory.mkdir(parents=True, exist_ok=True)
     for model in todo:
-        report(f"Baixando {model.name} ({round(model.size / 1_000_000)} MB)…")
+        report(texts.MODELS_DOWNLOADING.format(name=model.name, megabytes=round(model.size / 1_000_000)))
         part = directory / (model.name + ".part")
         digest = hashlib.sha256()
         try:
-            with opener(model.url) as response, open(part, "wb") as out:
+            with opener(model.url, timeout=_TIMEOUT) as response, open(part, "wb") as out:
                 while chunk := response.read(_CHUNK):
                     digest.update(chunk)
                     out.write(chunk)
@@ -65,14 +76,21 @@ def fetch(directory: Path, report: Callable[[str], None] = print,
             part.unlink(missing_ok=True)
             raise ChecksumMismatch(model.name)
         part.replace(directory / model.name)
-    report("Conferido.")
+    report(texts.MODELS_CHECKED)
+
+
+def main(folder: Callable[[], Path] | None = None, report: Callable[[str], None] = print) -> int:
+    """Downloads what is missing into the models folder: 0, or 1 with one line saying why it failed."""
+    if folder is None:
+        from sloth.paths import models_dir as folder
+    try:
+        fetch(folder())
+    except (ChecksumMismatch, OSError, http.client.HTTPException) as error:
+        # A timeout is an OSError; a connection cut mid-file is an HTTPException (IncompleteRead), not an OSError.
+        report(" ".join(str(error).split()) or type(error).__name__)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    from sloth.paths import models_dir
-
-    try:
-        fetch(models_dir())
-    except (ChecksumMismatch, OSError) as error:
-        print(error)
-        sys.exit(1)
+    sys.exit(main())
