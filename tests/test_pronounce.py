@@ -14,3 +14,20 @@ def test_whole_words_case_sensitive_longest_first():
 
 def test_builtin_file_parses_and_teaches_ram():
     assert "RAM" in builtin_pronunciations()
+
+
+def test_builtin_file_teaches_the_card_maker_and_the_byte_words():
+    table = builtin_pronunciations()
+    assert {word: table[word] for word in ("NVIDIA", "Nvidia", "nvidia")} == dict.fromkeys(("NVIDIA", "Nvidia", "nvidia"), "envídia")
+    expected = {"byte": "baite", "kilobyte": "quilobaite", "quilobyte": "quilobaite", "megabyte": "megabaite",
+                "gigabyte": "gigabaite", "terabyte": "terabaite"}
+    expected |= {written + "s": spoken + "s" for written, spoken in expected.items()}
+    assert {word: table.get(word) for word in expected} == expected
+    assert table["RAM"] == "ram"
+
+
+def test_the_byte_words_are_taught_as_whole_words():
+    table = builtin_pronunciations()
+    assert apply_pronunciations("um byte, 2 bytes e 1 gigabyte numa placa NVIDIA", table) == \
+        "um baite, 2 baites e 1 gigabaite numa placa envídia"
+    assert apply_pronunciations("bytecode e Bytes", table) == "bytecode e Bytes"

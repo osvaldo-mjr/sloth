@@ -2,3 +2,19 @@
 # The spoken side is a first guess. The owner picks the final spelling by ear, listening to the voice say it.
 # The owner's own file in %APPDATA%\Sloth\pronuncias.txt wins over this one.
 RAM = ram
+NVIDIA = envídia
+Nvidia = envídia
+nvidia = envídia
+# Byte words with "ai": the voice reads "gigabytes" as "gigabítis" and "gigabaites" right.
+byte = baite
+bytes = baites
+kilobyte = quilobaite
+kilobytes = quilobaites
+quilobyte = quilobaite
+quilobytes = quilobaites
+megabyte = megabaite
+megabytes = megabaites
+gigabyte = gigabaite
+gigabytes = gigabaites
+terabyte = terabaite
+terabytes = terabaites
