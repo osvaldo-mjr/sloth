@@ -40,7 +40,7 @@ class PronunciationTable:
             table = dict(self._builtin)
             if stamp is not None:
                 try:
-                    table.update(parse_pronunciations(self._file.read_text(encoding="utf-8")))
+                    table.update(parse_pronunciations(self._file.read_text(encoding="utf-8-sig")))
                 except (OSError, ValueError):
                     _log.warning("the pronunciation file could not be read", exc_info=True)
             self._table = table
@@ -71,6 +71,42 @@ def beep_samples() -> np.ndarray:
     envelope[:fade] = np.linspace(0, 1, fade)
     envelope[-fade:] = np.linspace(1, 0, fade)
     return (0.2 * wave * envelope).astype(np.float32)
+
+
+class ShortTone:
+    """The short sound for "nothing to read": a player of its own, opened for the tone and closed right after it."""
+
+    def __init__(self, make_player: Callable[[], object], start_thread: Callable[[Callable[[], None]], None] | None = None) -> None:
+        self._make_player = make_player
+        self._start = start_thread or (lambda work: threading.Thread(target=work, name="sloth-beep", daemon=True).start())
+        self._busy = threading.Lock()
+
+    def __call__(self) -> None:
+        self._start(self.play_now)
+
+    def play_now(self) -> None:
+        if not self._busy.acquire(blocking=False):
+            return  # a tone is already sounding: this one is skipped
+        try:
+            player = self._make_player()
+            try:
+                player.resume()
+                player.play(beep_samples())
+                player.silence(100)  # so the tail of the tone is not cut by closing the stream
+            finally:
+                player.close()
+        except Exception:
+            _log.warning("the short sound could not be played", exc_info=True)
+        finally:
+            self._busy.release()
+
+
+def startup_enabled(enabled: Callable[[], bool]) -> bool:
+    try:
+        return enabled()
+    except OSError:
+        _log.warning("the start-with-Windows setting could not be read", exc_info=True)
+        return False
 
 
 class App:
@@ -150,6 +186,7 @@ def main() -> int:
     from sloth.capture import capture_selection
     from sloth.config import load_settings, save_settings
     from sloth.last_reading import write_last_reading
+    from sloth.models import MODEL_FILES
     from sloth.tray import Tray, menu_entries, open_last_reading, open_pronunciations
     from sloth.voice.engine import KokoroEngine
     from sloth.voice.player import Player
@@ -170,32 +207,24 @@ def main() -> int:
         tray.notify(texts.SETTINGS_RESET)
 
     models = paths.models_dir()
-    engine = KokoroEngine(models / "kokoro-v1.0.onnx", models / "voices-v1.0.bin", settings.voice, settings.language)
-    cue = Player()  # the short sound has a player of its own, so it never cuts or waits for a reading
+    model = next(models / f.name for f in MODEL_FILES if f.name.endswith(".onnx"))
+    voices = next(models / f.name for f in MODEL_FILES if f.name.endswith(".bin"))
+    engine = KokoroEngine(model, voices, settings.voice, settings.language)
+    beep = ShortTone(Player)  # its own player each time, so it never cuts or waits for a reading
     reader_holder: list[App] = []
     reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60,
                     on_error=lambda error: reader_holder[0].on_error(error))
-
-    def beep() -> None:
-        def play() -> None:
-            try:
-                cue.resume()
-                cue.play(beep_samples())
-            except Exception:
-                _log.warning("the short sound could not be played", exc_info=True)
-
-        threading.Thread(target=play, name="sloth-beep", daemon=True).start()
 
     app = App(settings, reader, capture_selection, PronunciationTable(paths.pronunciations_file()), tray.notify, beep,
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current: save_settings(config_path, current))
     reader_holder.append(app)
     tray.set_menu(lambda: menu_entries(
-        settings, engine_voices(engine), startup.enabled(),
+        settings, engine_voices(engine), startup_enabled(startup.enabled),
         app.set_speed, app.set_voice,
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify),
         lambda: open_last_reading(paths.last_reading_file(), tray.notify),
-        lambda: startup.set_enabled(not startup.enabled()),
+        lambda: startup.set_enabled(not startup_enabled(startup.enabled)),
         tray.stop,
     ))
 
@@ -210,7 +239,6 @@ def main() -> int:
     finally:
         listener.stop()
         reader.shutdown()
-        cue.close()
     return 0
 
 
@@ -218,4 +246,5 @@ def engine_voices(engine) -> list[str]:
     try:
         return engine.voices()
     except Exception:
+        _log.warning("the voices could not be listed", exc_info=True)
         return []

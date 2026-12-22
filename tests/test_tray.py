@@ -1,3 +1,5 @@
+"""The tray menu as data, the files its entries open, and the icon, without a real tray."""
+
 from sloth import texts
 from sloth.config import Settings
 from sloth.tray import SPEEDS, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations

@@ -1,3 +1,5 @@
+"""The last-reading file: it parses back as a case file with the segments that were read."""
+
 from casefile import load_case, parse_spoken_line
 
 from sloth.capture import Captured

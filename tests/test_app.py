@@ -1,3 +1,5 @@
+"""The shortcut's decision, the pronunciation table, the error notices and the short tone, all against fakes."""
+
 import os
 import threading
 import time
@@ -5,7 +7,7 @@ import time
 import pytest
 
 from sloth import texts
-from sloth.app import App, PronunciationTable, describe_error
+from sloth.app import App, PronunciationTable, ShortTone, describe_error, startup_enabled
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.voice.engine import GpuUnavailable, ModelMissing
@@ -156,7 +158,9 @@ def test_owner_lines_win_over_the_built_in_table(tmp_path):
 def test_unreadable_pronunciation_file_means_the_built_in_table(tmp_path):
     path = tmp_path / "p.txt"
     path.write_bytes(b"\xff\xfe\x00 = \xff\n")
-    assert PronunciationTable(path)()  # no raise
+    from sloth.speech.pronounce import builtin_pronunciations
+
+    assert PronunciationTable(path)() == builtin_pronunciations()
 
 
 def test_each_reader_error_becomes_its_tray_message():
@@ -179,3 +183,68 @@ def test_the_error_handler_notifies_and_never_raises():
     assert rig.notices == ["Não consegui usar a placa de vídeo"]
     rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, lambda m: 1 / 0, lambda: None, rig.record, rig.saved.append)
     rig.app.on_error(ValueError("x"))
+
+
+def test_a_file_saved_with_a_byte_order_mark_still_teaches_its_first_line(tmp_path):
+    path = tmp_path / "p.txt"
+    path.write_bytes(b"\xef\xbb\xbfRAM = rame\n")
+    assert PronunciationTable(path)()["RAM"] == "rame"
+
+
+def test_a_registry_error_reading_the_startup_mark_is_not_fatal():
+    def refused():
+        raise PermissionError("registry")
+
+    assert startup_enabled(refused) is False
+    assert startup_enabled(lambda: True) is True
+
+
+class FakePlayer:
+    def __init__(self, log, hold=None):
+        self.log, self.hold = log, hold
+
+    def resume(self):
+        self.log.append("resume")
+
+    def play(self, samples):
+        self.log.append("play")
+        if self.hold:
+            self.hold.wait(2)
+        return True
+
+    def silence(self, ms):
+        self.log.append(("silence", ms))
+        return True
+
+    def close(self):
+        self.log.append("close")
+
+
+def test_the_short_tone_plays_then_pads_with_silence_then_releases_the_device():
+    log = []
+    ShortTone(lambda: FakePlayer(log), lambda work: work())()
+    assert log == ["resume", "play", ("silence", 100), "close"]
+
+
+def test_a_tone_asked_for_while_one_sounds_is_skipped():
+    log, release = [], threading.Event()
+    tone = ShortTone(lambda: FakePlayer(log, release), lambda work: work())
+    first = threading.Thread(target=tone)
+    first.start()
+    while "play" not in log:
+        time.sleep(0.005)
+    tone()  # skipped: returns at once without touching a player
+    release.set()
+    first.join()
+    assert log == ["resume", "play", ("silence", 100), "close"]
+
+
+def test_a_failing_player_does_not_raise_and_still_closes():
+    log = []
+
+    class Broken(FakePlayer):
+        def play(self, samples):
+            raise OSError("no device")
+
+    ShortTone(lambda: Broken(log), lambda work: work())()
+    assert log == ["resume", "close"]

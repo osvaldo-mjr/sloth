@@ -12,7 +12,7 @@ MENU_NO_VOICES = "Nenhuma voz disponível"
 # Notices (the tray icon's balloon)
 TITLE = "Sloth"
 NO_GPU = "Não consegui usar a placa de vídeo"
-MODEL_MISSING = "Faltam os arquivos da voz. Instale o Sloth de novo ou rode: python -m sloth.models"
+MODEL_MISSING = "Faltam os arquivos da voz. Rode o instalador de novo."
 NO_SOUND = "Não consegui usar o som do computador"
 READING_FAILED = "Não consegui ler este texto"
 HOTKEY_TAKEN = "O atalho {hotkey} já está em uso por outro programa. Troque o atalho no arquivo de configurações."
