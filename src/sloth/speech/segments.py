@@ -93,6 +93,10 @@ _SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)\]]*\s+")
 _OPENERS = "\"'“‘«([¿¡"
 _ABBREVIATIONS = {"sr", "sra", "dr", "dra", "prof", "pág", "nº", "vs"}
 _LAST_WORD = re.compile(r"(\w+)$")
+# How far back from a period the word before it is looked for. Longer than every abbreviation, so a word cut by the
+# window is longer than any of them and is never a single letter either: the answer is the one the whole line gives,
+# and each sentence end costs the same however long the line is.
+_LOOK_BACK = 20
 
 
 def _sentences(line: str) -> list[str]:
@@ -102,7 +106,7 @@ def _sentences(line: str) -> list[str]:
         following = line[end.end():end.end() + 1]
         if not (following.isupper() or following.isdigit() or (following and following in _OPENERS)):
             continue
-        if line[end.start():end.end()].rstrip() == "." and _abbreviated(line[:end.start()]):
+        if end.group().rstrip() == "." and _abbreviated(line[max(0, end.start() - _LOOK_BACK):end.start()]):
             continue
         sentences.append(line[start:end.end()].strip())
         start = end.end()

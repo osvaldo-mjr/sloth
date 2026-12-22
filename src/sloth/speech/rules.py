@@ -65,8 +65,14 @@ def _remove(text: str, removable) -> str:
     return _REMOVED_RUN.sub(lambda m: " " if m.group(1) else "", marked)
 
 
+# A text symbol followed by the emoji selector is drawn as an emoji (ℹ️ ‼️ ⁉️) and goes with it. ASCII is left out:
+# 1️⃣'s digit stays, and an arrow drawn so is still an arrow, which becomes a comma like any other.
+_DRAWN_AS_EMOJI = re.compile("[^\x00-\x7f]\ufe0f")
+
+
 def _drop_emoji(text: str) -> str:
-    return _remove(text, lambda c: _is_emoji(c) or _within(c, _TRAVELS_WITH_EMOJI))
+    text = _DRAWN_AS_EMOJI.sub(lambda m: m.group() if m.group()[0] in _ARROWS else _REMOVED, text)
+    return _remove(text, lambda c: c == _REMOVED or _is_emoji(c) or _within(c, _TRAVELS_WITH_EMOJI))
 
 
 _ARROW = "(?:[" + re.escape("".join(sorted(_ARROWS))) + "]|-+>|=+>)"
@@ -86,12 +92,14 @@ _MARKDOWN = (
     (re.compile(r"!\[([^\]]*)\]\([^)]*\)"), r"\1"),  # ![alt](url) is its alt
     (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),  # [text](url) is its text
     # Emphasis has one shape: its markers touch its content and no word, so 2**3, 2*3 and snake_case stay, and a
-    # run like ***** is left whole for _drop_symbol_runs.
-    (re.compile(r"(?<![\w*])\*\*(?![\s*])(.+?)(?<!\s)\*\*(?![\w*])"), r"\1"),
-    (re.compile(r"(?<![\w_])__(?![\s_])(.+?)(?<!\s)__(?![\w_])"), r"\1"),
-    (re.compile(r"(?<![\w~])~~(?![\s~])(.+?)(?<!\s)~~(?![\w~])"), r"\1"),
-    (re.compile(r"(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?![\w*])"), r"\1"),
-    (re.compile(r"(?<![\w_])_(?![\s_])(.+?)(?<!\s)_(?![\w_])"), r"\1"),
+    # run like ***** is left whole for _drop_symbol_runs. Its content never holds its own marker, so the search from
+    # each opener stops at the next marker and a line full of openers costs its length, not its length squared. The
+    # price: `_snake_case_` keeps its outer underscores (`**a *b* c**` and `*2*3*` were never emphasis anyway).
+    (re.compile(r"(?<![\w*])\*\*(?![\s*])((?:(?!\*\*).)+?)(?<!\s)\*\*(?![\w*])"), r"\1"),
+    (re.compile(r"(?<![\w_])__(?![\s_])((?:(?!__).)+?)(?<!\s)__(?![\w_])"), r"\1"),
+    (re.compile(r"(?<![\w~])~~(?![\s~])((?:(?!~~).)+?)(?<!\s)~~(?![\w~])"), r"\1"),
+    (re.compile(r"(?<![\w*])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![\w*])"), r"\1"),
+    (re.compile(r"(?<![\w_])_(?![\s_])([^_\n]+?)(?<!\s)_(?![\w_])"), r"\1"),
     (re.compile(r"`"), ""),
     (re.compile(r"^\s*#+(?:\s+|$)"), ""),  # a heading's leading #, but C# stays
 )

@@ -11,6 +11,15 @@ def test_emoji_and_what_travels_with_them_are_not_read():
     assert clean("⚠️ Atenção") == "Atenção"
 
 
+def test_a_text_symbol_drawn_as_an_emoji_goes_whole():
+    # ℹ and ‼ are text symbols; the selector after them draws them as emoji, and as emoji they go, base and all.
+    assert clean("ℹ️ Dica: use o atalho") == "Dica: use o atalho"
+    assert clean("Pronto‼️ Agora") == "Pronto Agora"
+    assert clean("Sério⁉️") == "Sério"
+    assert clean("Pronto‼ Agora") == "Pronto‼ Agora"  # without the selector it is punctuation the author wrote
+    assert clean("A ↔️ B") == "A, B"  # an arrow drawn as an emoji is still an arrow
+
+
 def test_a_removed_emoji_leaves_no_gap_before_punctuation_or_an_emphasis_marker():
     assert clean("Pronto ✅.") == "Pronto."
     assert clean("Feito 🎉, e agora") == "Feito, e agora"
@@ -24,6 +33,12 @@ def test_markdown_leftovers():
     assert clean("**negrito** e `código` e _itálico_ e ~~riscado~~") == "negrito e código e itálico e riscado"
     assert clean("## Título") == "Título"
     assert clean("[kokoro-onnx](https://github.com/x/y) e ![logo](a.png)") == "kokoro-onnx e logo"
+
+
+def test_emphasis_never_spans_its_own_marker():
+    # What keeps the rule linear on a line full of openers, and what it costs.
+    assert clean("**2*3 é seis** e *1 + 1*") == "2*3 é seis e 1 + 1"
+    assert clean("_snake_case_") == "_snake_case_"
 
 
 def test_a_bare_address_is_read_by_its_host():

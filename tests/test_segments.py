@@ -1,4 +1,9 @@
-"""Pins how blocks are cut into segments and which named pause follows each, and what `prepare` reads from."""
+"""Pins how blocks are cut into segments and which named pause follows each, what `prepare` reads from, and that a
+very long line is prepared in time."""
+
+import time
+
+import pytest
 
 from sloth.blocks import Block, Kind
 from sloth.speech import prepare
@@ -31,6 +36,12 @@ def test_sentence_boundaries():
         "O Dr. Silva usa 1.7 GB.", '"Certo?"', "Sim!", "Veja a pág. 3 e o item b. depois"]
 
 
+def test_a_word_longer_than_the_look_back_before_a_period_still_ends_the_sentence():
+    word = "inconstitucionalissimamente" + "x" * 10  # 37 letters, more than the 20 looked back at
+    assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, f"Foi {word}. Fim e o Dr. Silva. A b. c")], {})] == [
+        f"Foi {word}.", "Fim e o Dr. Silva.", "A b. c"]
+
+
 def test_long_sentence_is_cut_at_a_comma_with_a_clause_pause():
     text = ", ".join(["uma parte da frase bem comprida"] * 12)  # 394 characters; the comma stays with the piece on its left
     out = segments_from_blocks([B(K.PARAGRAPH, text)], {})
@@ -44,6 +55,17 @@ def test_what_cleans_to_nothing_is_not_spoken():
 
 def test_pronunciations_and_emoji_together():
     assert segments_from_blocks([B(K.PARAGRAPH, "Feito ✅ memória RAM")], {"RAM": "ram"}) == [S("Feito memória ram", P.END)]
+
+
+@pytest.mark.parametrize("unit", ["Isto é uma frase curta. ", "o Dr. e a Sra. ", "palavra ", "**a ", "*a ", "_a ",
+                                  "__a ", "~~a "])
+def test_one_line_of_100000_characters_is_prepared_in_under_a_second(unit):
+    # It runs on the shortcut's thread: until it returns nothing sounds and no press can stop anything.
+    line = (unit * (100_000 // len(unit) + 1))[:100_000]
+    began = time.perf_counter()
+    segments = prepare(None, line, {})
+    assert time.perf_counter() - began < 1.0
+    assert segments
 
 
 def test_prepare_prefers_html_and_falls_back_to_text():
