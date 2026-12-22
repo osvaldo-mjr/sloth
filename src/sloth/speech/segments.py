@@ -42,15 +42,18 @@ def segments_from_blocks(blocks: Sequence[Block], pronunciations: Mapping[str, s
     segments: list[Segment] = []
     for index, (block, run) in enumerate(spoken):
         following = spoken[index + 1][0] if index + 1 < len(spoken) else None
-        segments += [Segment(text, pause or _after(block, following)) for text, pause in run]
+        segments += [Segment(text, pause or _after(block, run[-1][0], following)) for text, pause in run]
     if segments:
         segments[-1] = Segment(segments[-1].text, Pause.END)
     return segments
 
 
-def _after(block: Block, following: Block | None) -> Pause:
-    """The pause after a block's last piece. `following` is the next block that says something."""
+def _after(block: Block, last_spoken: str, following: Block | None) -> Pause:
+    """The pause after a block's last piece, whose text is `last_spoken`. `following` is the next block that says
+    something."""
     next_kind = following.kind if following else None
+    if block.kind is Kind.PARAGRAPH and next_kind is Kind.ITEM and last_spoken.endswith(":"):
+        return Pause.ITEM  # "O que fazer:" and the list it introduces are one breath apart, as items are
     if block.kind is Kind.HEADING:
         return Pause.HEADING
     if block.kind is Kind.ITEM:

@@ -25,9 +25,29 @@ def test_pauses_after_each_kind_of_block():
               B(K.ITEM, "Feche", number=1), B(K.CODE, "x = 1"), B(K.ROW, cells=("Motor", "", "Velocidade")),
               B(K.ROW, cells=("Placa", "17x")), B(K.PARAGRAPH, "Fim.")]
     assert segments_from_blocks(blocks, {}) == [
-        S("Título", P.HEADING), S("Faça três coisas:", P.PARAGRAPH), S("Abra", P.ITEM), S("Salve", P.ITEM),
+        S("Título", P.HEADING), S("Faça três coisas:", P.ITEM), S("Abra", P.ITEM), S("Salve", P.ITEM),
         S("1. Feche", P.PARAGRAPH), S("trecho de código", P.PARAGRAPH), S("Motor", P.CELL), S("Velocidade", P.LINE),
         S("Placa", P.CELL), S("17x", P.PARAGRAPH), S("Fim.", P.END)]
+
+
+def test_a_paragraph_that_introduces_a_list_is_followed_by_the_item_pause():
+    # The breath after "O que fazer:" is an item's, not a paragraph's, when what follows is the list it introduces.
+    assert segments_from_blocks([B(K.PARAGRAPH, "Antes. O que fazer:"), B(K.ITEM, "Criar"), B(K.ITEM, "Avisar")], {}) == [
+        S("Antes.", P.SENTENCE), S("O que fazer:", P.ITEM), S("Criar", P.ITEM), S("Avisar", P.END)]
+    assert segments_from_blocks([B(K.PARAGRAPH, "Veja:"), B(K.CODE, "x"), B(K.ITEM, "a")], {}) == [
+        S("Veja:", P.PARAGRAPH), S("trecho de código", P.PARAGRAPH), S("a", P.END)]  # the list must come next
+    assert segments_from_blocks([B(K.PARAGRAPH, "Veja:"), B(K.PARAGRAPH, "isto"), B(K.ROW, cells=("a",))], {}) == [
+        S("Veja:", P.PARAGRAPH), S("isto", P.PARAGRAPH), S("a", P.END)]
+    assert segments_from_blocks([B(K.PARAGRAPH, "Veja isto"), B(K.ITEM, "a")], {}) == [
+        S("Veja isto", P.PARAGRAPH), S("a", P.END)]  # no colon, the paragraph pause as always
+    assert segments_from_blocks([B(K.HEADING, "Passos:"), B(K.ITEM, "a")], {}) == [S("Passos:", P.HEADING), S("a", P.END)]
+
+
+def test_the_colon_is_looked_for_in_what_is_spoken():
+    # What decides is the text the voice says: a colon followed by an emoji still introduces the list, and an empty
+    # paragraph between the two is not a block that speaks.
+    blocks = [B(K.PARAGRAPH, "O que fazer: 👇"), B(K.PARAGRAPH, "✅"), B(K.ITEM, "Criar")]
+    assert segments_from_blocks(blocks, {}) == [S("O que fazer:", P.ITEM), S("Criar", P.END)]
 
 
 def test_sentence_boundaries():

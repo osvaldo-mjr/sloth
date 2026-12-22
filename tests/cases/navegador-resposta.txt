@@ -7,13 +7,13 @@
 == spoken
 Como configurar o leitor >> heading
 Feito O leitor usa 1,7 gigabaites de memória ram da placa e o comando npm run lan continua igual. >> sentence
-Faça três coisas: >> paragraph
+Faça três coisas: >> item
 Abra o arquivo de configuração >> item
 Troque a velocidade: >> item
 1,2 para textos longos >> item
 1,5 para revisar >> item
 Salve e aperte o atalho >> paragraph
-Depois, nesta ordem: >> paragraph
+Depois, nesta ordem: >> item
 1. Feche o programa antigo >> item
 2. Abra o novo >> paragraph
 trecho de código >> paragraph
