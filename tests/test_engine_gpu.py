@@ -1,0 +1,50 @@
+"""KokoroEngine on the real card and the real model files (marked gpu; never plays sound)."""
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from sloth.voice.engine import SAMPLE_RATE, KokoroEngine, ModelMissing
+
+pytestmark = pytest.mark.gpu
+
+MODELS = Path(os.environ.get("LOCALAPPDATA", "")) / "Sloth" / "models"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    engine = KokoroEngine(MODELS / "kokoro-v1.0.onnx", MODELS / "voices-v1.0.bin")
+    yield engine
+    engine.unload()
+
+
+def test_voices_of_the_language_without_loading(engine):
+    assert engine.voices() == ["pf_dora", "pm_alex", "pm_santa"]
+    assert not engine.loaded
+
+
+def test_load_puts_the_session_on_cuda(engine):
+    engine.load()
+    assert engine.loaded
+    assert engine._kokoro.sess.get_providers()[0] == "CUDAExecutionProvider"
+
+
+def test_speak_returns_float32_audio(engine):
+    samples = engine.speak("Olá, tudo bem?", 1.3)
+    assert samples.dtype == np.float32
+    assert len(samples) / SAMPLE_RATE > 0.3
+
+
+def test_unload_then_speak_works_again(engine):
+    engine.unload()
+    assert not engine.loaded
+    assert len(engine.speak("Olá, tudo bem?", 1.3)) > 0
+    assert engine.loaded
+
+
+def test_missing_model_raises_model_missing(tmp_path):
+    engine = KokoroEngine(tmp_path / "nope.onnx", MODELS / "voices-v1.0.bin")
+    with pytest.raises(ModelMissing):
+        engine.load()
