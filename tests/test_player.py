@@ -1,6 +1,7 @@
 """Player against a fake stream: block size, stop from another thread, silence length, a fresh stream after resume."""
 
 import threading
+import time
 
 import numpy as np
 
@@ -56,9 +57,10 @@ def test_stop_from_another_thread_makes_play_return_false_within_one_block():
     result = []
     thread = threading.Thread(target=lambda: result.append(player.play(np.ones(24000, dtype=np.float32))))
     thread.start()
-    deadline = threading.Event()
-    while not (streams and streams[0].written.is_set()):
-        deadline.wait(0.005)
+    end = time.monotonic() + 2
+    while not (streams and streams[0].written.is_set()) and time.monotonic() < end:
+        time.sleep(0.005)
+    assert streams and streams[0].written.is_set()
     player.stop()
     thread.join(2)
     assert not thread.is_alive()
@@ -99,3 +101,76 @@ def test_a_device_error_raises_out_of_play():
         pass
     else:
         raise AssertionError("expected OSError")
+
+
+class BrokenStream(FakeStream):
+    def write(self, block):
+        self.blocks.append(block.copy())
+        raise OSError("device lost")
+
+
+def test_a_write_error_discards_the_dead_stream_and_the_next_play_opens_a_fresh_one():
+    streams = []
+
+    def open_stream(rate):
+        streams.append(BrokenStream() if not streams else FakeStream())
+        return streams[-1]
+
+    player = Player(open_stream=open_stream)
+    try:
+        player.play(np.ones(100, dtype=np.float32))
+    except OSError:
+        pass
+    else:
+        raise AssertionError("expected OSError")
+    assert streams[0].closed and streams[0].aborted
+    assert player.play(np.ones(100, dtype=np.float32)) is True
+    assert len(streams) == 2 and len(streams[1].blocks) == 1
+
+
+def test_stop_does_not_close_a_stream_that_is_inside_a_write():
+    gate = threading.Event()
+    player, streams = make(gate)
+    result = []
+    thread = threading.Thread(target=lambda: result.append(player.play(np.ones(24000, dtype=np.float32))))
+    thread.start()
+    assert streams or streams == []
+    end = time.monotonic() + 2
+    while not (streams and streams[0].written.is_set()) and time.monotonic() < end:
+        time.sleep(0.005)
+    streams[0].gate = threading.Event()  # keep the write blocked until we say so
+    streams[0].written.clear()
+    gate.set()  # let the first write return; the second one blocks on the new gate
+    assert streams[0].written.wait(2)
+    player.stop()
+    assert streams[0].aborted
+    assert not streams[0].closed  # a write is in flight: the writer closes it, not stop
+    streams[0].gate.set()
+    thread.join(2)
+    assert not thread.is_alive() and result == [False]
+    assert streams[0].closed
+
+
+def test_a_stop_during_the_opening_of_the_stream_writes_nothing_and_leaves_nothing_open():
+    streams = []
+    holder = {}
+
+    def open_stream(rate):
+        streams.append(FakeStream())
+        holder["player"].stop()  # lands after the stopped check, before the stream is in use
+        return streams[-1]
+
+    player = Player(open_stream=open_stream)
+    holder["player"] = player
+    assert player.play(np.ones(100, dtype=np.float32)) is False
+    assert streams[0].blocks == []
+    assert streams[0].closed
+
+
+def test_play_after_close_opens_a_fresh_stream():
+    player, streams = make()
+    player.play(np.ones(10, dtype=np.float32))
+    player.close()
+    assert streams[0].closed
+    assert player.play(np.ones(10, dtype=np.float32)) is True
+    assert len(streams) == 2

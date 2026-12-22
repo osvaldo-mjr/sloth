@@ -15,8 +15,10 @@ S = Segment
 
 
 class FakeEngine:
-    def __init__(self, delay=0.0, error=None):
+    def __init__(self, delay=0.0, error=None, load_delay=0.0, hold=None):
         self.voice = "pf_dora"
+        self.load_delay = load_delay
+        self.hold = hold  # an Event speak waits for, to keep a synthesis in flight
         self.delay = delay
         self.error = error
         self.spoken = []
@@ -26,6 +28,10 @@ class FakeEngine:
         self.loaded = True
 
     def load(self):
+        if self.loaded:
+            return
+        if self.load_delay:
+            time.sleep(self.load_delay)
         self.loaded = True
         self.loads += 1
 
@@ -36,9 +42,11 @@ class FakeEngine:
     def speak(self, text, speed):
         if self.error is not None:
             raise self.error
+        self.load()
+        if self.hold is not None:
+            self.hold.wait(2)
         if self.delay:
             time.sleep(self.delay)
-        self.loaded = True
         self.spoken.append(text)
         self.voices_used.append(self.voice)
         return np.zeros(240, dtype=np.float32)
@@ -53,10 +61,15 @@ class FakePlayer:
             self.gate.set()
         self.played = threading.Event()
         self._lock = threading.Lock()
+        self.fail_next = False
+        self.closes = 0
 
     def _do(self, call):
         if self.stopped:
             return False
+        if self.fail_next:
+            self.fail_next = False
+            raise OSError("device lost")
         with self._lock:
             self.calls.append(call)
         self.played.set()
@@ -77,7 +90,7 @@ class FakePlayer:
         self.stopped = False
 
     def close(self):
-        pass
+        self.closes += 1
 
 
 class FakeTimer:
@@ -131,8 +144,10 @@ def test_stop_returns_at_once_and_nothing_more_is_played():
     assert time.monotonic() - began < 0.2
     assert not reader.reading
     count = len(player.calls)
+    spoken = len(engine.spoken)
     time.sleep(0.3)
     assert len(player.calls) == count
+    assert len(engine.spoken) <= spoken + 1  # at most the synthesis that was in flight
     reader.shutdown()
 
 
@@ -176,18 +191,89 @@ def test_engine_released_after_idle_and_reloaded_on_demand():
 def test_idle_timer_does_not_fire_during_a_reading():
     reader, engine, player = make(player=FakePlayer(block_first=True))
     reader.start([S("a", Pause.END)], 1.3)
-    assert player.played.wait(2)
-    for timer in list(FakeTimer.made):
-        timer.fn()
-    assert engine.unloads == 0
-    # a timer armed by an earlier reading is cancelled by start
     player.gate.set()
     assert wait_for(lambda: not reader.reading)
-    armed = FakeTimer.made[-1]
+    stale = FakeTimer.made[-1]  # armed by the first reading's end
     player.gate.clear()
+    player.played.clear()
     reader.start([S("b", Pause.END)], 1.3)
-    assert armed.cancelled
+    assert player.played.wait(2)  # the second reading is blocked inside play
+    assert reader.reading
+    stale.fn()
+    assert engine.unloads == 0 and player.closes == 0
     player.gate.set()
+    assert wait_for(lambda: not reader.reading)
+    reader.shutdown()
+
+
+def test_idle_timer_does_not_fire_while_a_stopped_reading_winds_down():
+    hold = threading.Event()
+    reader, engine, player = make(FakeEngine(hold=hold))
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: engine.loaded and not hold.is_set() and reader._engine_lock.locked())
+    reader.stop()  # arms the timer; the thread is still inside the synthesis
+    timer = FakeTimer.made[-1]
+    timer.fn()
+    assert engine.unloads == 0 and player.closes == 0
+    hold.set()
+    reader.shutdown()
+
+
+def test_a_stale_timer_does_not_clear_or_replace_its_successor():
+    reader, engine, player = make()
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    first = FakeTimer.made[-1]
+    reader.start([S("b", Pause.END)], 1.3)  # cancels the first
+    assert wait_for(lambda: engine.spoken == ["a", "b"] and not reader.reading)
+    second = FakeTimer.made[-1]
+    assert second is not first
+    first.fn()  # it had already fired and was waiting for the lock
+    assert engine.unloads == 0
+    second.fn()
+    assert engine.unloads == 1
+    reader.shutdown()
+
+
+def test_the_sound_device_is_released_when_the_engine_is():
+    reader, engine, player = make()
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    assert player.closes == 0
+    FakeTimer.made[-1].fn()
+    assert engine.unloads == 1 and player.closes == 1
+    reader.shutdown()
+
+
+def test_the_default_timer_is_a_daemon():
+    from sloth.voice.reader import _daemon_timer
+
+    timer = _daemon_timer(1.0, lambda: None)
+    assert timer.daemon is True
+
+
+def test_a_start_during_the_warm_up_waits_for_it_and_the_engine_loads_once():
+    engine = FakeEngine(load_delay=0.2)
+    engine.loaded = False
+    reader, engine, player = make(engine)
+    reader.warm_up()
+    assert wait_for(lambda: reader._engine_lock.locked())  # the load is under way
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: engine.spoken == ["a"] and not reader.reading)
+    assert engine.loads == 1
+    assert player.calls == [("play", 240), ("silence", 0)]
+    reader.shutdown()
+
+
+def test_a_device_error_ends_the_reading_and_a_later_start_plays():
+    errors = []
+    reader, engine, player = make(errors=errors)
+    player.fail_next = True
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: errors and not reader.reading)
+    assert isinstance(errors[0], OSError)
+    reader.start([S("b", Pause.END)], 1.3)
+    assert wait_for(lambda: player.calls == [("play", 240), ("silence", 0)] and not reader.reading)
     reader.shutdown()
 
 

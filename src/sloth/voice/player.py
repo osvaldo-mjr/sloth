@@ -25,27 +25,59 @@ class Player:
         self._rate = sample_rate
         self._open = open_stream or _open_device_stream
         self._stream: Any = None
+        self._writing = False  # a write is in flight on self._stream; guarded by _lock
         self._lock = threading.Lock()
         self._stopped = threading.Event()
 
-    def _stream_or_open(self) -> Any:
+    def _acquire(self) -> Any:
+        """The stream to write the next block to, opened when needed; None when a stop has been seen."""
         with self._lock:
-            if self._stream is None:
-                self._stream = self._open(self._rate)
-            return self._stream
+            if self._stopped.is_set():
+                return None
+            if self._stream is not None:
+                self._writing = True
+                return self._stream
+        stream = self._open(self._rate)  # outside the lock: opening a device is slow and a stop must not wait for it
+        with self._lock:
+            if not self._stopped.is_set():
+                self._stream = stream
+                self._writing = True
+                return stream
+        self._discard(stream)
+        return None
+
+    def _release(self, stream: Any, failed: bool) -> None:
+        """The write is over. The writer closes the stream when it failed or when stop detached it meanwhile."""
+        with self._lock:
+            self._writing = False
+            detached = self._stream is not stream
+            if failed and not detached:
+                self._stream = None
+        if failed or detached:
+            self._discard(stream)
+
+    @staticmethod
+    def _discard(stream: Any) -> None:
+        for step in (stream.abort, stream.close):
+            try:
+                step()
+            except Exception:
+                pass
 
     def _write(self, samples: np.ndarray) -> bool:
         samples = np.ascontiguousarray(samples, dtype=np.float32)
         for start in range(0, len(samples), BLOCK):
-            if self._stopped.is_set():
+            stream = self._acquire()
+            if stream is None:
                 return False
-            stream = self._stream_or_open()
             try:
                 stream.write(samples[start : start + BLOCK].reshape(-1, 1))
             except Exception:
+                self._release(stream, failed=True)
                 if self._stopped.is_set():
                     return False
                 raise
+            self._release(stream, failed=False)
         return not self._stopped.is_set()
 
     def play(self, samples: np.ndarray) -> bool:
@@ -54,22 +86,30 @@ class Player:
     def silence(self, ms: int) -> bool:
         return self._write(np.zeros(self._rate * ms // 1000, dtype=np.float32))
 
-    def stop(self) -> None:
-        self._stopped.set()
+    def _detach(self) -> None:
+        """Take the stream away from the writer and abort it; close it here only when no write is in flight."""
         with self._lock:
             stream, self._stream = self._stream, None
-        if stream is not None:
-            try:
-                stream.abort()
-            except Exception:
-                pass
+            writing = self._writing
+        if stream is None:
+            return
+        try:
+            stream.abort()
+        except Exception:
+            pass
+        if not writing:
             try:
                 stream.close()
             except Exception:
                 pass
 
+    def stop(self) -> None:
+        self._stopped.set()
+        self._detach()
+
     def resume(self) -> None:
         self._stopped.clear()
 
     def close(self) -> None:
-        self.stop()
+        """Gives the sound device back. A later play opens a fresh stream."""
+        self._detach()

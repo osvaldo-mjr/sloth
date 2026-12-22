@@ -12,6 +12,13 @@ AHEAD = 6
 _POLL = 0.05
 
 
+def _daemon_timer(seconds: float, fn: Callable[[], None]) -> threading.Timer:
+    """A timer that never keeps the process alive on its own."""
+    timer = threading.Timer(seconds, fn)
+    timer.daemon = True
+    return timer
+
+
 class _Reading:
     def __init__(self, previous: "_Reading | None") -> None:
         self.cancel = threading.Event()
@@ -28,7 +35,7 @@ class Reader:
         pauses_ms: Mapping[Pause, int],
         idle_seconds: float,
         on_error: Callable[[Exception], None] = lambda error: None,
-        timer: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+        timer: Callable[[float, Callable[[], None]], Any] = _daemon_timer,
     ) -> None:
         self._engine = engine
         self._player = player
@@ -113,12 +120,16 @@ class Reader:
     def _arm_idle(self) -> None:
         if self._idle_timer is not None or self._down:
             return
-        timer = self._make_timer(self._idle_seconds, self._idle_fired)
+        made: list[Any] = []
+        timer = self._make_timer(self._idle_seconds, lambda: self._idle_fired(made[0]))
+        made.append(timer)
         self._idle_timer = timer
         timer.start()
 
-    def _idle_fired(self) -> None:
+    def _idle_fired(self, timer: Any) -> None:
         with self._control:
+            if self._idle_timer is not timer:
+                return  # cancelled or replaced while it was waiting for the lock
             self._idle_timer = None
             if self._active(self._current) or self._down:
                 return
@@ -131,6 +142,9 @@ class Reader:
                 self._engine.unload()
             finally:
                 self._engine_lock.release()
+            release = getattr(self._player, "close", None)
+            if release is not None:
+                release()  # the sound device too: a running stream can keep the PC from sleeping
 
     # --- threads ---
 
