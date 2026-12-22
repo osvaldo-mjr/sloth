@@ -6,7 +6,10 @@ from html.parser import HTMLParser
 from sloth.blocks import Block, Kind
 
 _HEADINGS = {f"h{n}": n for n in range(1, 7)}
-_TEXT_BLOCKS = {"p", "div", "blockquote", "section", "article"}
+# The block elements: each one ends the paragraph in progress and starts its own (inside an item or a cell, a line).
+_TEXT_BLOCKS = {"p", "div", "blockquote", "section", "article", "header", "footer", "main", "aside", "nav", "dl", "dt",
+                "dd", "figure", "figcaption", "address", "details", "summary", "form", "fieldset"}
+_ENDS_AN_IMPLIED_LIST = {"pre", "ul", "ol", "table", "tr", *_HEADINGS, *_TEXT_BLOCKS}
 _DROPPED = {"script", "style", "svg", "template", "button"}
 _BREAK = object()  # a line break inside the block being collected
 
@@ -27,6 +30,10 @@ def _fragment(html: bytes | str) -> str:
             end = re.search(r"EndFragment:(\d+)", header)
             if start and end and int(start.group(1)) <= int(end.group(1)) <= len(html):
                 return html[int(start.group(1)):int(end.group(1))].decode("utf-8", errors="replace")
+            # Offsets that cannot be used: the header (Version:0.9, StartHTML:...) is still not text to read. It is
+            # plain `Key:value` lines, so it ends where the first tag begins.
+            first_tag = html.find(b"<")
+            html = html[first_tag:] if first_tag != -1 else b""
         html = html.decode("utf-8", errors="replace")
     start = html.find("<!--StartFragment-->")
     end = html.find("<!--EndFragment-->")
@@ -41,7 +48,7 @@ class _Reader(HTMLParser):
         self.blocks: list[Block] = []
         self._ignored: str | None = None  # the dropped element we are inside, and its depth
         self._ignored_depth = 0
-        self._lists: list[list] = []  # [ordered, next number, li open] per open list
+        self._lists: list[list] = []  # [ordered, next number, li open, implied] per open list
         self._in_cell = False
         self._row: list[str] | None = None
         self._in_pre = False
@@ -58,6 +65,11 @@ class _Reader(HTMLParser):
     def _open(self, kind: Kind, level: int = 0, number: int | None = None) -> None:
         self.flush()
         self._cur = {"kind": kind, "level": level, "number": number, "parts": []}
+
+    def _leave_implied_list(self) -> None:
+        """A list implied by items with no list around them ends with the first thing that is not one of its items."""
+        if self._lists and self._lists[-1][3] and not self._lists[-1][2]:
+            self._lists.pop()
 
     def _line_break(self) -> None:
         if self._cur and self._cur["parts"]:
@@ -94,6 +106,8 @@ class _Reader(HTMLParser):
         if self._in_pre:
             return
         attributes = dict(attrs)
+        if tag in _ENDS_AN_IMPLIED_LIST:
+            self._leave_implied_list()
         if tag == "pre":
             self.flush()
             self._in_pre, self._pre = True, []
@@ -102,9 +116,11 @@ class _Reader(HTMLParser):
         elif tag in ("ul", "ol"):
             self.flush()
             start = _integer(attributes.get("start"))
-            self._lists.append([tag == "ol", 1 if start is None else start, False])
-        elif tag == "li" and self._lists:
-            ordered, following, _ = self._lists[-1]
+            self._lists.append([tag == "ol", 1 if start is None else start, False, False])
+        elif tag == "li":
+            if not self._lists:  # an item copied without its list: a list of its own, at level 0
+                self._lists.append([False, 1, False, True])
+            ordered, following, _, _ = self._lists[-1]
             value = _integer(attributes.get("value"))
             number = (following if value is None else value) if ordered else None
             if ordered:

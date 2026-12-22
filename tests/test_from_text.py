@@ -1,9 +1,18 @@
+"""Pins the Blocks read from plain text and from what a terminal shows: markdown, real line breaks, the wrapping a
+terminal adds, box tables, Windows line endings, and the same answer read from HTML and from text."""
+
 from sloth.blocks import Block, Kind
 from sloth.structure.from_html import blocks_from_html
 from sloth.structure.from_text import blocks_from_text
 
 B = Block
 K = Kind
+
+
+def test_windows_line_endings_are_line_breaks():
+    # What the Windows clipboard really gives for plain text.
+    assert blocks_from_text("Abra o arquivo\r\nTroque a velocidade\r\n\r\n- um\r\n- dois\r\n") == [
+        B(K.PARAGRAPH, "Abra o arquivo\nTroque a velocidade"), B(K.ITEM, "um"), B(K.ITEM, "dois")]
 
 
 def test_markdown_answer():

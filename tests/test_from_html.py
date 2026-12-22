@@ -1,3 +1,8 @@
+"""Pins the Blocks read from the HTML a browser copies: headings, paragraphs, lists, tables, code, the clipboard's
+`HTML Format` header and its offsets, and the block elements of ordinary web pages."""
+
+import pytest
+
 from sloth.blocks import Block, Kind
 from sloth.structure.from_html import blocks_from_html
 
@@ -71,3 +76,47 @@ def test_list_items_whose_closing_tags_are_omitted():
 def test_a_buttons_label_is_interface_and_is_dropped():
     html = '<div><div>python</div><button>Copy</button><pre><code>x=1</code></pre></div>'
     assert blocks_from_html(html) == [B(K.PARAGRAPH, "python"), B(K.CODE, "x=1")]
+
+
+def test_the_block_elements_of_a_web_page_end_a_paragraph():
+    assert blocks_from_html("<header>Topo</header><main>Meio</main><footer>Fim</footer>") == [
+        B(K.PARAGRAPH, "Topo"), B(K.PARAGRAPH, "Meio"), B(K.PARAGRAPH, "Fim")]
+    assert blocks_from_html("<header>Topo</header>\n<main>Meio</main>\n<footer>Fim</footer>") == [
+        B(K.PARAGRAPH, "Topo"), B(K.PARAGRAPH, "Meio"), B(K.PARAGRAPH, "Fim")]
+
+
+@pytest.mark.parametrize("tag", ["div", "section", "article", "header", "footer", "main", "aside", "nav", "dl", "dt",
+                                 "dd", "figure", "figcaption", "address", "details", "summary", "form", "fieldset"])
+def test_each_block_element_is_a_boundary(tag):
+    assert blocks_from_html(f"antes<{tag}>dentro</{tag}>depois") == [
+        B(K.PARAGRAPH, "antes"), B(K.PARAGRAPH, "dentro"), B(K.PARAGRAPH, "depois")]
+
+
+def test_a_definition_list_reads_term_then_definition():
+    assert blocks_from_html("<dl><dt>RAM</dt><dd>memória</dd><dt>GPU</dt><dd>placa</dd></dl>") == [
+        B(K.PARAGRAPH, "RAM"), B(K.PARAGRAPH, "memória"), B(K.PARAGRAPH, "GPU"), B(K.PARAGRAPH, "placa")]
+
+
+def test_a_block_element_inside_an_item_is_a_line_of_the_item():
+    assert blocks_from_html("<ul><li><div>Abra</div><div>e espere</div></li></ul>") == [B(K.ITEM, "Abra\ne espere")]
+
+
+def test_items_with_no_list_around_them_are_items_at_level_0():
+    assert blocks_from_html("<li>a</li><li>b</li>") == [B(K.ITEM, "a"), B(K.ITEM, "b")]
+    assert blocks_from_html("<li>a<ul><li>b</li></ul></li><li>c</li><p>depois</p>") == [
+        B(K.ITEM, "a"), B(K.ITEM, "b", level=1), B(K.ITEM, "c"), B(K.PARAGRAPH, "depois")]
+    assert blocks_from_html("<li>a</li><p>meio</p><ul><li>b</li></ul>") == [
+        B(K.ITEM, "a"), B(K.PARAGRAPH, "meio"), B(K.ITEM, "b")]
+
+
+def test_a_payload_whose_offsets_cannot_be_used_does_not_read_its_header():
+    payload = clipboard_payload("<p>só isto</p>")
+    broken = payload.replace(b"EndFragment:", b"EndFragment:9")  # an offset past the end
+    assert blocks_from_html(broken) == [B(K.PARAGRAPH, "só isto")]  # the markers still find the fragment
+    unmarked = broken.replace(b"<!--StartFragment-->", b"").replace(b"<!--EndFragment-->", b"")
+    assert blocks_from_html(unmarked) == [B(K.PARAGRAPH, "só isto")]  # and without them, never Version:0.9 ...
+
+
+def test_a_payload_with_crlf_inside_its_html():
+    fragment = "<p>um\r\ndois</p>\r\n<ul>\r\n<li>três</li>\r\n</ul>"
+    assert blocks_from_html(clipboard_payload(fragment)) == [B(K.PARAGRAPH, "um dois"), B(K.ITEM, "três")]
