@@ -1,0 +1,192 @@
+"""The keyboard: read a shortcut, listen for it system-wide, and send the Ctrl+C that copies the selection."""
+
+import ctypes
+import logging
+import threading
+import time
+from collections.abc import Callable
+from ctypes import wintypes
+
+_log = logging.getLogger(__name__)
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x0001, 0x0002, 0x0004, 0x0008, 0x4000
+VK_CONTROL, VK_C, VK_SPACE = 0x11, 0x43, 0x20
+VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN = (
+    0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C)
+WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+INPUT_KEYBOARD, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 1, 0x0001, 0x0002
+PM_NOREMOVE = 0x0000
+
+_MODIFIERS = {"ctrl": MOD_CONTROL, "shift": MOD_SHIFT, "alt": MOD_ALT, "win": MOD_WIN}
+_KEYS = {
+    **{chr(c).lower(): c for c in range(ord("A"), ord("Z") + 1)},
+    **{chr(c): c for c in range(ord("0"), ord("9") + 1)},
+    **{f"f{n}": 0x70 + n - 1 for n in range(1, 25)},
+    "space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "backspace": 0x08, "insert": 0x2D, "delete": 0x2E,
+    "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+}
+# The keys of the shortcut that may still be held when the copy is sent: every modifier on both sides, and Space.
+_WATCHED = (VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_SPACE)
+_EXTENDED = {VK_RCONTROL, VK_RMENU, VK_LWIN, VK_RWIN}
+_CTRL_C = [(VK_CONTROL, True), (VK_C, True), (VK_C, False), (VK_CONTROL, False)]
+_RELEASE_STEP = 0.01  # seconds between looks at the keyboard while waiting for the shortcut to be let go
+_HOTKEY_ID = 1
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+
+
+class _EVENT(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    """One record of SendInput. The mouse member is declared only so the union has the size Windows checks."""
+    _anonymous_ = ("event",)
+    _fields_ = [("type", wintypes.DWORD), ("event", _EVENT)]
+
+
+_user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+_user32.SendInput.restype = wintypes.UINT
+_user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+_user32.GetAsyncKeyState.restype = ctypes.c_short
+_user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+_user32.MapVirtualKeyW.restype = wintypes.UINT
+_user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
+_user32.RegisterHotKey.restype = wintypes.BOOL
+_user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.UnregisterHotKey.restype = wintypes.BOOL
+_user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+_user32.GetMessageW.restype = wintypes.BOOL
+_user32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+_user32.PeekMessageW.restype = wintypes.BOOL
+_user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+_user32.PostThreadMessageW.restype = wintypes.BOOL
+
+
+class HotkeyTaken(OSError):
+    """Windows refused the shortcut, almost always because another program registered it first."""
+
+
+def parse_combo(combo: str) -> tuple[int, int]:
+    """"ctrl+shift+space" -> (MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE). One key and at least one modifier."""
+    modifiers, key = 0, None
+    for part in (p.strip().lower() for p in combo.split("+")):
+        if part in _MODIFIERS:
+            if modifiers & _MODIFIERS[part]:
+                raise ValueError(f"{part!r} appears twice in the shortcut {combo!r}")
+            modifiers |= _MODIFIERS[part]
+        elif part in _KEYS:
+            if key is not None:
+                raise ValueError(f"the shortcut {combo!r} has more than one key besides its modifiers")
+            key = _KEYS[part]
+        else:
+            raise ValueError(f"unknown key {part!r} in the shortcut {combo!r}")
+    if key is None or not modifiers:
+        raise ValueError(f"the shortcut {combo!r} needs one key and at least one of ctrl, shift, alt, win")
+    return modifiers | MOD_NOREPEAT, key
+
+
+def _key_is_down(vk: int) -> bool:
+    return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def _inputs(events: list[tuple[int, bool]]) -> ctypes.Array:
+    """SendInput's records for (virtual key, pressed) pairs, scan codes included for the windows that read those."""
+    records = (INPUT * len(events))()
+    for record, (vk, down) in zip(records, events):
+        record.type = INPUT_KEYBOARD
+        record.ki.wVk = vk
+        record.ki.wScan = _user32.MapVirtualKeyW(vk, 0)  # MAPVK_VK_TO_VSC
+        record.ki.dwFlags = (0 if down else KEYEVENTF_KEYUP) | (KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED else 0)
+    return records
+
+
+def _send_input(events: list[tuple[int, bool]]) -> None:
+    records = _inputs(events)
+    if _user32.SendInput(len(records), records, ctypes.sizeof(INPUT)) != len(records):
+        raise OSError(ctypes.get_last_error(), "Windows did not accept the key events")
+
+
+_sleep = time.sleep
+
+
+def send_copy(wait_release: float = 0.6) -> None:
+    """Waits for Ctrl, Shift, Alt, Win and Space to be up, then sends Ctrl+C to the foreground window.
+
+    A shortcut's own keys still held would turn Ctrl+C into Ctrl+Shift+C, which is another command in many programs.
+    Whatever is still down after wait_release is released by a key-up first and not pressed again afterwards.
+    """
+    steps = round(wait_release / _RELEASE_STEP)
+    for step in range(steps + 1):
+        held = [vk for vk in _WATCHED if _key_is_down(vk)]
+        if not held or step == steps:
+            break
+        _sleep(_RELEASE_STEP)
+    _send_input([(vk, False) for vk in held] + _CTRL_C)
+
+
+class HotkeyListener:
+    """A system-wide shortcut on a thread of its own, which owns the registration and the message loop it needs."""
+
+    def __init__(self, combo: str, on_press: Callable[[], None]) -> None:
+        self._combo = combo
+        self._modifiers, self._key = parse_combo(combo)
+        self._on_press = on_press
+        self._thread: threading.Thread | None = None
+        self._thread_id = 0
+        self._ready = threading.Event()
+        self._error = 0
+
+    def start(self) -> None:
+        """Registers the shortcut and returns once it is listening; HotkeyTaken when Windows refuses it."""
+        if self._thread is not None:
+            raise RuntimeError("the listener is already running")
+        self._ready.clear()
+        self._error = 0
+        self._thread = threading.Thread(target=self._run, name="sloth-hotkey", daemon=True)
+        self._thread.start()
+        self._ready.wait()
+        if self._error:
+            self._thread.join()
+            self._thread = None
+            raise HotkeyTaken(self._error, f"Windows refused the shortcut {self._combo}")
+
+    def stop(self) -> None:
+        """Ends the loop, which gives the shortcut back to Windows, and waits for the thread to finish."""
+        if self._thread is None:
+            return
+        _user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+        self._thread.join()
+        self._thread = None
+
+    def _run(self) -> None:
+        message = wintypes.MSG()
+        self._thread_id = threading.get_native_id()
+        _user32.PeekMessageW(ctypes.byref(message), None, 0, 0, PM_NOREMOVE)  # makes the queue stop() posts to
+        if not _user32.RegisterHotKey(None, _HOTKEY_ID, self._modifiers, self._key):
+            self._error = ctypes.get_last_error() or -1
+            self._ready.set()
+            return
+        self._ready.set()
+        try:
+            while _user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+                if message.message == WM_HOTKEY and message.wParam == _HOTKEY_ID:
+                    try:
+                        self._on_press()
+                    except Exception:
+                        _log.exception("the shortcut's action failed")
+        finally:
+            _user32.UnregisterHotKey(None, _HOTKEY_ID)
