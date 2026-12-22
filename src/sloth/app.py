@@ -251,6 +251,7 @@ def main() -> int:
     from sloth.win import instance
 
     if not instance.acquire():
+        _log.info("another copy of Sloth is already running; this one ends")
         return 0
     tray = Tray()
     return run(tray, lambda: _start(tray))
