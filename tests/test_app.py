@@ -1,4 +1,5 @@
-"""The shortcut's decision, the pronunciation table, the error notices and the short tone, all against fakes."""
+"""The shortcut's decision, the pronunciation table, the error notices, the short tone, and the start-up's guards, all
+against fakes."""
 
 import logging
 import os
@@ -8,7 +9,8 @@ import time
 import pytest
 
 from sloth import texts
-from sloth.app import App, PronunciationTable, ShortTone, describe_error, startup_enabled
+from sloth.app import (App, PronunciationTable, ShortTone, bound_capture, describe_error, run, start_listener,
+                       startup_enabled)
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.voice.engine import GpuUnavailable, ModelMissing
@@ -42,7 +44,7 @@ class Rig:
         self.notices, self.beeps, self.records, self.saved = [], [], [], []
         self.table = {"RAM": "ram"}
         self.app = App(self.settings, self.reader, self.capture, lambda: self.table, self.notices.append,
-                       lambda: self.beeps.append(1), self.record, self.saved.append)
+                       lambda: self.beeps.append(1), self.record, lambda current, name: self.saved.append((current, name)))
 
     def capture(self):
         time.sleep(self.capture_delay)
@@ -122,15 +124,114 @@ def test_set_speed_and_voice_change_save_and_tell_the_reader():
     rig.app.set_speed(1.5)
     rig.app.set_voice("pm_alex")
     assert rig.settings.speed == 1.5 and rig.settings.voice == "pm_alex"
-    assert rig.reader.voice == "pm_alex" and len(rig.saved) == 2 and rig.saved[-1] is rig.settings
+    assert rig.reader.voice == "pm_alex"
+    assert rig.saved == [(rig.settings, "speed"), (rig.settings, "voice")]  # only the key each one changed
 
 
 def test_a_failing_save_does_not_raise():
     rig = Rig()
     rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
-                  lambda s: (_ for _ in ()).throw(OSError("read-only")))
+                  lambda s, name: (_ for _ in ()).throw(ValueError("the file could not be read")))
     rig.app.set_speed(1.1)
     assert rig.settings.speed == 1.1
+
+
+def test_the_capture_sends_the_configured_chord_and_waits_for_the_configured_shortcut():
+    calls = []
+
+    def capture(send_copy):
+        calls.append(send_copy())
+        return "captured"
+
+    def send_copy(*, chord, held):
+        return ("sent", chord, held)
+
+    capture_now = bound_capture(Settings(hotkey="ctrl+alt+f9", copy_chord="ctrl+insert"), capture, send_copy,
+                                lambda combo: ("keys of", combo))
+    assert capture_now() == "captured"
+    assert calls == [("sent", "ctrl+insert", ("keys of", "ctrl+alt+f9"))]
+
+
+class FakeListener:
+    def __init__(self, error=None):
+        self.error = error
+
+    def start(self):
+        if self.error:
+            raise self.error
+
+
+def test_a_shortcut_taken_by_another_program_says_where_to_change_it():
+    from sloth.win.keys import HotkeyTaken
+
+    notices = []
+    start_listener(FakeListener(HotkeyTaken(1409, "taken")), notices.append, "ctrl+alt+f9")
+    (notice,) = notices
+    assert "ctrl+alt+f9" in notice and r"%APPDATA%\Sloth\config.json" in notice and "feche e abra o Sloth" in notice
+
+
+def test_any_other_failure_of_the_shortcut_is_logged_and_said(caplog):
+    notices = []
+    with caplog.at_level(logging.WARNING):
+        start_listener(FakeListener(TimeoutError("no answer")), notices.append, "ctrl+alt+f9")
+    assert notices == [texts.HOTKEY_FAILED.format(hotkey="ctrl+alt+f9")]
+    assert "TimeoutError" in caplog.text
+
+
+def test_a_listener_that_starts_says_nothing():
+    notices = []
+    start_listener(FakeListener(), notices.append, "ctrl+alt+f9")
+    assert notices == []
+
+
+class FakeTray:
+    def __init__(self):
+        self.notices, self.menus, self.ran, self.stopped = [], [], False, False
+
+    def notify(self, message):
+        self.notices.append(message)
+
+    def set_menu(self, source):
+        self.menus.append(source)
+
+    def run(self):
+        self.ran = True
+
+    def stop(self):
+        self.stopped = True
+
+
+def test_a_start_that_fails_is_logged_and_said_and_the_tray_still_offers_to_quit(caplog):
+    tray = FakeTray()
+
+    def start():
+        raise RuntimeError("no LOCALAPPDATA")
+
+    with caplog.at_level(logging.ERROR):
+        assert run(tray, start) == 0
+    assert tray.notices == [texts.START_FAILED] and tray.ran
+    assert [entry.label for entry in tray.menus[-1]()] == [texts.MENU_QUIT]
+    tray.menus[-1]()[0].action()
+    assert tray.stopped and "could not start" in caplog.text
+
+
+def test_a_start_that_works_runs_the_tray_and_then_stops_what_it_started():
+    tray, order = FakeTray(), []
+
+    def start():
+        order.append("start")
+        return lambda: order.append(("stopped after the tray", tray.ran))
+
+    assert run(tray, start) == 0
+    assert order == ["start", ("stopped after the tray", True)] and tray.notices == []
+
+
+def test_a_tray_that_fails_is_logged_and_still_stops_what_was_started(caplog):
+    tray, order = FakeTray(), []
+    tray.run = lambda: (_ for _ in ()).throw(OSError("no shell"))
+    with caplog.at_level(logging.ERROR):
+        assert run(tray, lambda: lambda: order.append("stopped")) == 1
+    assert order == ["stopped"] and "tray" in caplog.text
 
 
 def test_pronunciation_file_change_is_seen_on_the_next_press(tmp_path):
@@ -162,6 +263,32 @@ def test_unreadable_pronunciation_file_means_the_built_in_table(tmp_path):
     from sloth.speech.pronounce import builtin_pronunciations
 
     assert PronunciationTable(path)() == builtin_pronunciations()
+
+
+def test_an_unreadable_pronunciation_file_is_said_once_per_change(tmp_path):
+    path, notices = tmp_path / "p.txt", []
+    table = PronunciationTable(path, notices.append)
+    path.write_bytes(b"\xff = x\n")
+    os.utime(path, (1, 1))
+    table()
+    table()  # the same file: not said again at every press
+    assert notices == [texts.PRONUNCIATIONS_UNREADABLE]
+    path.write_bytes(b"\xff = y\n")
+    os.utime(path, (2, 2))
+    table()
+    assert notices == [texts.PRONUNCIATIONS_UNREADABLE] * 2
+    path.write_text("RAM = rame\n", encoding="utf-8")
+    os.utime(path, (3, 3))
+    assert table()["RAM"] == "rame" and len(notices) == 2
+
+
+def test_a_notice_that_cannot_be_shown_does_not_stop_the_table(tmp_path):
+    path = tmp_path / "p.txt"
+    path.write_bytes(b"\xff = x\n")
+    table = PronunciationTable(path, lambda message: 1 / 0)
+    from sloth.speech.pronounce import builtin_pronunciations
+
+    assert table() == builtin_pronunciations()
 
 
 def test_each_reader_error_becomes_its_tray_message():

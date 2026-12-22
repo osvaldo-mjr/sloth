@@ -3,7 +3,7 @@
 from casefile import load_case, parse_spoken_line
 
 from sloth.capture import Captured
-from sloth.last_reading import write_last_reading
+from sloth.last_reading import drop_if_not_kept, write_last_reading
 from sloth.speech.segments import Pause, Segment
 
 SEGMENTS = [Segment("Olá, mundo.", Pause.SENTENCE), Segment("Segunda >> linha", Pause.PARAGRAPH), Segment("Fim", Pause.END)]
@@ -38,3 +38,13 @@ def test_no_temporary_file_is_left_and_an_old_file_is_replaced(tmp_path):
     write_last_reading(path, Captured(None, "dois"), SEGMENTS[:1])
     assert load_case(path).text == "dois"
     assert [p.name for p in tmp_path.iterdir()] == ["x.txt"]
+
+
+def test_an_old_last_reading_is_deleted_when_it_is_no_longer_kept(tmp_path):
+    path = tmp_path / "ultima-leitura.txt"
+    write_last_reading(path, Captured(None, "um"), SEGMENTS[:1])
+    drop_if_not_kept(path, keep=True)
+    assert path.exists()
+    drop_if_not_kept(path, keep=False)
+    assert not path.exists()
+    drop_if_not_kept(path, keep=False)  # nothing there: nothing to do

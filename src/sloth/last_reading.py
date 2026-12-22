@@ -1,4 +1,5 @@
-"""Writes the last reading to a file in the case-file form, so a bad reading can be pasted into a case."""
+"""Writes the last reading to a file in the case-file form, so a bad reading can be pasted into a case, and deletes it
+when the owner no longer wants it kept."""
 
 from __future__ import annotations
 
@@ -23,3 +24,9 @@ def write_last_reading(path: Path, captured: Captured, segments: Sequence[Segmen
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(content, encoding="utf-8", newline="\n")
     os.replace(temporary, path)
+
+
+def drop_if_not_kept(path: Path, keep: bool) -> None:
+    """At start, with `keep_last_reading` off: the file an earlier run wrote goes, since it holds text that was read."""
+    if not keep:
+        path.unlink(missing_ok=True)

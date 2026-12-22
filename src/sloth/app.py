@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 import threading
@@ -22,10 +23,12 @@ _log = logging.getLogger(__name__)
 
 
 class PronunciationTable:
-    """The built-in table updated with the owner's file, which is read again whenever it changed on disk."""
+    """The built-in table updated with the owner's file, which is read again whenever it changed on disk. A file that
+    cannot be read is said with `notify` once per change of it, since it is read only when it changed."""
 
-    def __init__(self, user_file: Path) -> None:
+    def __init__(self, user_file: Path, notify: Callable[[str], None] = lambda message: None) -> None:
         self._file = user_file
+        self._notify = notify
         self._builtin = builtin_pronunciations()
         self._stamp: tuple[int, int] | None | str = "unread"
         self._table: dict[str, str] = dict(self._builtin)
@@ -44,6 +47,10 @@ class PronunciationTable:
                     table.update(parse_pronunciations(self._file.read_text(encoding="utf-8-sig")))
                 except (OSError, ValueError):
                     _log.warning("the pronunciation file could not be read", exc_info=True)
+                    try:
+                        self._notify(texts.PRONUNCIATIONS_UNREADABLE)
+                    except Exception:
+                        _log.warning("a notice could not be shown", exc_info=True)
             self._table = table
         return self._table
 
@@ -120,7 +127,7 @@ class App:
         notify: Callable[[str], None],
         beep: Callable[[], None],
         record: Callable[[Captured, Sequence[Segment]], None],
-        save: Callable[[Settings], None],
+        save: Callable[[Settings, str], None],  # the settings and the name of the one key that changed
     ) -> None:
         self.settings = settings
         self._reader = reader
@@ -166,16 +173,16 @@ class App:
 
     def set_speed(self, speed: float) -> None:
         self.settings.speed = speed
-        self._persist()
+        self._persist("speed")
 
     def set_voice(self, voice: str) -> None:
         self.settings.voice = voice
         self._reader.set_voice(voice)
-        self._persist()
+        self._persist("voice")
 
-    def _persist(self) -> None:
+    def _persist(self, name: str) -> None:
         try:
-            self._save(self.settings)
+            self._save(self.settings, name)
         except Exception:
             _log.warning("the settings could not be saved", exc_info=True)
 
@@ -186,42 +193,108 @@ class App:
             _log.warning("a notice could not be shown", exc_info=True)
 
 
+def bound_capture(settings: Settings, capture=None, send_copy=None, held_keys=None) -> Callable[[], Captured | None]:
+    """The capture a press runs: `capture_selection` with a `send_copy` that sends the settings' copy chord and waits
+    for the keys of the settings' own shortcut to be let go."""
+    if capture is None:
+        from sloth.capture import capture_selection as capture
+    if send_copy is None or held_keys is None:
+        from sloth.win import keys
+
+        send_copy, held_keys = send_copy or keys.send_copy, held_keys or keys.held_keys
+    send = functools.partial(send_copy, chord=settings.copy_chord, held=held_keys(settings.hotkey))
+    return lambda: capture(send_copy=send)
+
+
+def start_listener(listener, notify: Callable[[str], None], hotkey: str) -> None:
+    """Starts the shortcut. One that cannot be had is said, never raised: the tray still works without it."""
+    from sloth.win.keys import HotkeyTaken
+
+    try:
+        listener.start()
+    except HotkeyTaken:
+        _log.warning("the shortcut %s is taken by another program", hotkey)
+        notify(texts.HOTKEY_TAKEN.format(hotkey=hotkey))
+    except Exception:
+        _log.exception("the shortcut %s could not be started", hotkey)
+        notify(texts.HOTKEY_FAILED.format(hotkey=hotkey))
+
+
+def run(tray, start: Callable[[], Callable[[], None]]) -> int:
+    """Sets the program up with `start`, which returns what stops it, and runs the tray until Sair.
+
+    A start that fails is logged and said, and the tray still runs, offering only Sair: under pythonw there is no
+    window to die in, so a program that ended here would end in silence.
+    """
+    from sloth.tray import MenuEntry
+
+    stop: Callable[[], None] | None = None
+    try:
+        stop = start()
+    except Exception:
+        _log.exception("the program could not start")
+        tray.notify(texts.START_FAILED)
+        tray.set_menu(lambda: [MenuEntry(texts.MENU_QUIT, tray.stop)])
+    try:
+        tray.run()
+    except Exception:
+        _log.exception("the tray icon stopped")
+        return 1
+    finally:
+        if stop is not None:
+            stop()
+    return 0
+
+
 def main() -> int:
-    from sloth.capture import capture_selection
-    from sloth.config import load_settings, save_settings
-    from sloth.last_reading import write_last_reading
-    from sloth.models import MODEL_FILES
-    from sloth.tray import Tray, menu_entries, open_last_reading, open_pronunciations
+    logfile.set_up(paths.log_file(), sys.stderr)  # under pythonw sys.stderr is None: then only the file
+    from sloth.tray import Tray
+    from sloth.win import instance
+
+    if not instance.acquire():
+        return 0
+    tray = Tray()
+    return run(tray, lambda: _start(tray))
+
+
+def _start(tray) -> Callable[[], None]:
+    """Everything between the tray and its loop: settings, voice, reader, menu and shortcut. Returns what stops them."""
+    from sloth.config import load_settings, save_setting, write_defaults
+    from sloth.last_reading import drop_if_not_kept, write_last_reading
+    from sloth.models import voice_files
+    from sloth.tray import menu_entries, open_last_reading, open_pronunciations
     from sloth.voice.engine import KokoroEngine
     from sloth.voice.player import Player
     from sloth.voice.reader import Reader
-    from sloth.win import instance, startup
-    from sloth.win.keys import HotkeyListener, HotkeyTaken
+    from sloth.win import startup
+    from sloth.win.keys import HotkeyListener
     from sloth.win.power import never_throttle
 
-    logfile.set_up(paths.log_file(), sys.stderr)  # under pythonw sys.stderr is None: then only the file
-    if not instance.acquire():
-        return 0
     never_throttle()
-
-    tray = Tray()
     config_path = paths.config_file()
+    try:
+        write_defaults(config_path)  # the first time, so the file the notices name is there to be edited
+    except OSError:
+        _log.warning("the settings file could not be written", exc_info=True)
     settings, unusable = load_settings(config_path)
     if unusable:
         tray.notify(texts.SETTINGS_RESET)
+    try:
+        drop_if_not_kept(paths.last_reading_file(), settings.keep_last_reading)
+    except OSError:
+        _log.warning("the old last reading could not be deleted", exc_info=True)
 
-    models = paths.models_dir()
-    model = next(models / f.name for f in MODEL_FILES if f.name.endswith(".onnx"))
-    voices = next(models / f.name for f in MODEL_FILES if f.name.endswith(".bin"))
+    model, voices = voice_files(paths.models_dir())
     engine = KokoroEngine(model, voices, settings.voice, settings.language)
     beep = ShortTone(Player)  # its own player each time, so it never cuts or waits for a reading
     reader_holder: list[App] = []
     reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60,
                     on_error=lambda error: reader_holder[0].on_error(error))
 
-    app = App(settings, reader, capture_selection, PronunciationTable(paths.pronunciations_file()), tray.notify, beep,
+    app = App(settings, reader, bound_capture(settings), PronunciationTable(paths.pronunciations_file(), tray.notify),
+              tray.notify, beep,
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
-              lambda current: save_settings(config_path, current))
+              lambda current, name: save_setting(config_path, current, name))
     reader_holder.append(app)
     tray.set_menu(lambda: menu_entries(
         settings, engine_voices(engine), startup_enabled(startup.enabled),
@@ -234,16 +307,13 @@ def main() -> int:
 
     reader.warm_up()
     listener = HotkeyListener(settings.hotkey, app.on_hotkey)
-    try:
-        listener.start()
-    except HotkeyTaken:
-        tray.notify(texts.HOTKEY_TAKEN.format(hotkey=settings.hotkey))
-    try:
-        tray.run()
-    finally:
+    start_listener(listener, tray.notify, settings.hotkey)
+
+    def stop() -> None:
         listener.stop()
         reader.shutdown()
-    return 0
+
+    return stop
 
 
 def engine_voices(engine) -> list[str]:
