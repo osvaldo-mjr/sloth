@@ -1,80 +1,84 @@
 # Sloth
 
-Lê em voz alta o texto que você selecionar, em português do Brasil, com uma voz neural (Kokoro, voz Dora) que roda na placa de vídeo NVIDIA. Você seleciona o texto em qualquer programa, aperta **Ctrl+Shift+Espaço** e ouve; apertando de novo, para.
+Reads aloud the text you select, in Brazilian Portuguese, with a neural voice (Kokoro, voice Dora) that runs on an NVIDIA graphics card. You select text in any program, press **Ctrl+Shift+Space** and listen; press it again to stop.
 
-**De graça, como está, sem garantia.**
+**Free, as is, no warranty.**
 
-Foi feito para o uso de uma pessoa só e está aqui como está: pode não servir para o seu caso, pode ter defeitos, e ninguém promete corrigi-los. A licença é a MIT, e o texto dela está em `LICENSE`.
+It was made for one person's use and is here as it is: it may not suit your case, it may have defects, and nobody promises to fix them. The license is MIT, and its text is in `LICENSE`.
 
-## O que precisa
+**The program speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. The tray menu, the notices and the installer's and uninstaller's messages are in Portuguese too. Where this README names something you see on screen, it quotes it exactly as shown, with an English gloss in parentheses the first time.
+
+## What you need
 
 - Windows 11.
-- Uma placa de vídeo NVIDIA. Não existe modo para o processador. Foi testado numa máquina só: RTX 4050 com 6 GB.
-- Cerca de 2,3 GB para baixar e guardar: cerca de 1,8 GB de bibliotecas (a maior parte é da NVIDIA) e 354 MB da voz.
-- Internet apenas durante a instalação. Não precisa de direitos de administrador.
-- Uma pasta de instalação sem acentos no caminho. O programa fica em `%LOCALAPPDATA%\Programs\Sloth`, dentro da pasta do seu usuário do Windows; se o nome dela tem acento ou outro caractere especial (por exemplo `C:\Users\João`), a biblioteca que transforma o texto em fala não consegue ler os próprios dados e o programa se fecha na primeira leitura. Por isso o instalador confere isso logo no começo e, nesse caso, para e avisa: esta versão não pode ser instalada nessa pasta.
+- An NVIDIA graphics card. There is no mode for the processor. It was tested on one machine only: an RTX 4050 with 6 GB.
+- About 2.3 GB to download and store: about 1.8 GB of libraries (most of it NVIDIA's) and 354 MB for the voice.
+- Internet only during installation. No administrator rights needed.
+- An install folder with no accented characters in its path. The program lives in `%LOCALAPPDATA%\Programs\Sloth`, inside your Windows user folder. If that folder's name has an accent or another special character (for example `C:\Users\João`), the library that turns text into speech cannot read its own data and the program closes on the first reading. So the installer checks this at the start and, in that case, stops and says that this version cannot be installed in that folder.
 
-Enquanto está em uso, o Sloth não abre nenhuma conexão. Só o instalador usa a rede. Uma das bibliotecas que ele usa para rodar o modelo (onnxruntime) tem uma telemetria própria, e o Sloth a desliga assim que carrega a biblioteca; a documentação dela avisa que um evento de partida pode sair antes desse desligamento, e isso não é algo que o Sloth controle.
+While it is in use, Sloth opens no network connection. Only the installer uses the network. One of the libraries it uses to run the model (onnxruntime) has its own telemetry, and Sloth turns it off as soon as it loads the library. The library's documentation warns that a start-up event may be sent before that happens, and Sloth does not control it.
 
-## Instalar
+## Install
 
-Abra o PowerShell (o que vem com o Windows) e rode:
+Open PowerShell (the one that comes with Windows) and run:
 
 ```
 irm https://raw.githubusercontent.com/osvaldo-mjr/sloth/main/install.ps1 | iex
 ```
 
-Ele confere se há uma placa NVIDIA e se o caminho da pasta serve, instala o `uv` se faltar, baixa as bibliotecas e a voz (conferindo cada arquivo), faz a voz dizer uma frase na placa (sem tocar), liga o "Abrir com o Windows", cria o atalho **Sloth** no menu Iniciar e abre o programa. Se algum passo falhar, ele diz qual e como rodar de novo; rodar duas vezes não faz mal.
+The installer checks that there is an NVIDIA card and that the folder path is usable, installs `uv` if it is missing, downloads the libraries and the voice (checking each file), has the voice say one sentence on the card (without playing it), turns on "Abrir com o Windows" ("Start with Windows"), creates the **Sloth** shortcut in the Start menu and opens the program. If a step fails, it says which one and how to run it again; running it twice does no harm.
 
-O programa fica em `%LOCALAPPDATA%\Programs\Sloth`.
+The program lives in `%LOCALAPPDATA%\Programs\Sloth`.
 
-Se você baixou o projeto e prefere rodar o arquivo, use `powershell -ExecutionPolicy Bypass -File .\install.ps1`. O Windows novo bloqueia arquivos `.ps1` por padrão; o `-ExecutionPolicy Bypass` libera só esta execução e não precisa de direitos de administrador.
+If you downloaded the project and prefer to run the file, use `powershell -ExecutionPolicy Bypass -File .\install.ps1`. A stock Windows blocks `.ps1` files by default; `-ExecutionPolicy Bypass` allows this one run only and needs no administrator rights.
 
-## Usar
+## Use
 
-1. Selecione um texto em qualquer programa.
-2. Aperte **Ctrl+Shift+Espaço**. A leitura começa a partir do início da seleção.
-3. Apertando de novo durante a leitura, ela para na hora.
+1. Select text in any program.
+2. Press **Ctrl+Shift+Space**. Reading starts from the beginning of the selection.
+3. Press it again during a reading and it stops at once.
 
-Se nada estiver selecionado, ou se a seleção não tiver nada para dizer, toca um som curto e nada é lido.
+The program waits up to 1.5 seconds for the shortcut's keys to be released. If they are still held after that, it plays a short tone and reads nothing.
 
-### Três coisas que vale saber
+If nothing is selected, or the selection has nothing to say, a short tone plays and nothing is read.
 
-1. **O Sloth copia a seleção com Ctrl+C.** Num terminal, sem nada selecionado, o Ctrl+C interrompe o que estiver rodando ali. Se isso atrapalha, troque a tecla de cópia por `ctrl+insert`, que os terminais não tratam como interrupção (veja `copy_chord` em Configurações).
-2. **Alguns programas copiam mesmo sem seleção.** O VS Code copia a linha onde está o cursor e o Excel copia a célula ativa; o Sloth lê o que vier.
-3. **Depois de um aperto em que não havia nada para ler, o que você copiar no segundo seguinte é desfeito.** O Sloth está devolvendo a área de transferência ao que havia antes, caso a cópia que ele pediu chegue atrasada.
+### Three things to know
 
-O programa vive na bandeja, perto do relógio. Para abrir de novo depois de fechar, use o atalho **Sloth** no menu Iniciar. O menu da bandeja tem:
+1. **Sloth copies the selection with Ctrl+C.** In a terminal, with nothing selected, Ctrl+C interrupts whatever is running there. If that gets in your way, change the copy key to `ctrl+insert`, which terminals do not treat as an interrupt (see `copy_chord` under Settings).
+2. **Some programs copy even with no selection.** VS Code copies the line the cursor is on and Excel copies the active cell; Sloth reads whatever comes.
+3. **After a press that found nothing to read, anything you copy in the next second is undone.** Sloth is putting the clipboard back to what it held before, in case the copy it asked for arrives late.
 
-- **Velocidade**: começa em 1,3.
-- **Voz**: entre as vozes em português que o modelo traz.
-- **Abrir as pronúncias**: abre o seu arquivo de pronúncias.
-- **Ver a última leitura**: o que foi copiado e o que foi dito.
-- **Abrir com o Windows**: liga e desliga.
-- **Sair**.
+The program lives in the tray, near the clock. To open it again after closing it, use the **Sloth** shortcut in the Start menu. The tray menu has:
 
-O texto é preparado antes de ser lido: pausa em cada quebra de linha, item de lista, título e parágrafo; marcadores de lista não são lidos e os números sim; emoji e enfeites não são lidos; um bloco de código vira "trecho de código"; uma tabela é lida linha a linha.
+- **Velocidade** (Speed): starts at 1.3.
+- **Voz** (Voice): among the Portuguese voices the model includes.
+- **Abrir as pronúncias** (Open the pronunciations): opens your pronunciations file.
+- **Ver a última leitura** (See the last reading): what was copied and what was said.
+- **Abrir com o Windows** (Start with Windows): turns it on and off.
+- **Sair** (Quit).
 
-Nesta versão a voz lê tudo com a voz em português, inclusive o que estiver em inglês.
+The text is prepared before it is read: a pause at each line break, list item, heading and paragraph; list markers are not read and numbers are; emoji and decorations are not read; a block of code becomes "trecho de código" ("code snippet"); a table is read row by row.
 
-### Configurações
+In this version the voice reads everything in the Portuguese voice, English included.
 
-O arquivo é `%APPDATA%\Sloth\config.json`. Ele é criado, com os valores de partida, na primeira vez que o Sloth abre. O Sloth lê o arquivo uma vez, ao abrir: depois de editar, **feche e abra o Sloth** (pelo menu da bandeja, **Sair**, e depois o atalho no menu Iniciar).
+### Settings
 
-| Chave | Valores | Começa em |
+The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting values, the first time Sloth opens. Sloth reads the file once, when it opens: after editing it, **quit and reopen Sloth** (from the tray menu, **Sair**, then the Start menu shortcut).
+
+| Key | Values | Starts at |
 |---|---|---|
-| `speed` | número de 0,5 a 2,0 (velocidade da fala) | `1.3` |
-| `voice` | nome de uma voz em português do modelo | `"pf_dora"` |
-| `language` | idioma da voz | `"pt-br"` |
-| `idle_minutes` | 0 ou mais: minutos sem ler até a voz sair da memória da placa | `5` |
-| `hotkey` | o atalho, por exemplo `"ctrl+shift+space"`; `ctrl+c` e `ctrl+insert` não são aceitos | `"ctrl+shift+space"` |
-| `copy_chord` | `"ctrl+c"` ou `"ctrl+insert"`: as teclas que o Sloth manda para copiar a seleção | `"ctrl+c"` |
-| `keep_last_reading` | `true` ou `false`: guardar ou não a última leitura | `true` |
-| `pauses_ms` | pausas em milissegundos, cada uma um número inteiro de 0 a 5000 | veja abaixo |
+| `speed` | a number from 0.5 to 2.0 (speech speed) | `1.3` |
+| `voice` | the name of a Portuguese voice in the model | `"pf_dora"` |
+| `language` | the voice's language | `"pt-br"` |
+| `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory | `5` |
+| `hotkey` | the shortcut, for example `"ctrl+shift+space"`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
+| `copy_chord` | `"ctrl+c"` or `"ctrl+insert"`: the keys Sloth sends to copy the selection | `"ctrl+c"` |
+| `keep_last_reading` | `true` or `false`: whether to keep the last reading | `true` |
+| `pauses_ms` | pauses in milliseconds, each a whole number from 0 to 5000 | see below |
 
-As pausas de `pauses_ms` são `clause` (entre trechos de uma frase) 120, `sentence` (fim de frase) 250, `line` (quebra de linha) 350, `item` (item de lista) 350, `cell` (célula de tabela) 200, `paragraph` (parágrafo) 600, `heading` (título) 800 e `end` (fim do texto) 0. Pode escrever só as que quiser mudar.
+The pauses in `pauses_ms` are `clause` (between parts of a sentence) 120, `sentence` (end of a sentence) 250, `line` (line break) 350, `item` (list item) 350, `cell` (table cell) 200, `paragraph` 600, `heading` 800 and `end` (end of the text) 0. You can write only the ones you want to change.
 
-Exemplo, para trocar o atalho por Ctrl+Alt+L e deixar os parágrafos mais curtos:
+Example, to change the shortcut to Ctrl+Alt+L and make paragraph pauses shorter:
 
 ```
 {
@@ -83,50 +87,50 @@ Exemplo, para trocar o atalho por Ctrl+Alt+L e deixar os parágrafos mais curtos
 }
 ```
 
-Alterações de velocidade e de voz feitas pelo menu da bandeja também são gravadas nesse arquivo.
+Changes to speed and voice made from the tray menu are also written to this file.
 
-### Ensinar uma pronúncia
+### Teach a pronunciation
 
-O arquivo `%APPDATA%\Sloth\pronuncias.txt` é seu. Tem uma linha por palavra, no formato `como se escreve = como se fala`:
+The file `%APPDATA%\Sloth\pronuncias.txt` is yours. It has one line per word, in the form `how it is written = how it is said`:
 
 ```
 RAM = ram
 ```
 
-O que você escrever ali vale a partir da próxima leitura, sem reiniciar nada, e vale mais do que as pronúncias que já vêm com o programa. Uma palavra que você não ensinou é dita do jeito que a voz diz.
+What you write there applies from the next reading, with no restart, and takes precedence over the pronunciations that come with the program. A word you have not taught is said the way the voice says it.
 
-## O que fica no disco
+## What is left on disk
 
-| O quê | Onde |
+| What | Where |
 |---|---|
-| O programa e as bibliotecas | `%LOCALAPPDATA%\Programs\Sloth` (a pasta `.venv` guarda as bibliotecas) |
-| A voz (dois arquivos) | `%LOCALAPPDATA%\Sloth\models` |
-| Configurações | `%APPDATA%\Sloth\config.json` |
-| Suas pronúncias | `%APPDATA%\Sloth\pronuncias.txt` |
-| A última leitura | `%APPDATA%\Sloth\ultima-leitura.txt` |
+| The program and its libraries | `%LOCALAPPDATA%\Programs\Sloth` (the `.venv` folder holds the libraries) |
+| The voice (two files) | `%LOCALAPPDATA%\Sloth\models` |
+| Settings | `%APPDATA%\Sloth\config.json` |
+| Your pronunciations | `%APPDATA%\Sloth\pronuncias.txt` |
+| The last reading | `%APPDATA%\Sloth\ultima-leitura.txt` |
 
-Nenhum áudio é guardado.
+No audio is stored.
 
-O registro de funcionamento é `%LOCALAPPDATA%\Sloth\sloth.log`, com até duas cópias mais antigas (`sloth.log.1` e `sloth.log.2`) ao lado, cada uma de até 512 KB. Ele conta o que o programa fez e o que deu errado; **nunca guarda o texto que foi lido**. Se algo não funcionar, é ali que se olha.
+The log is `%LOCALAPPDATA%\Sloth\sloth.log`, with up to two older copies (`sloth.log.1` and `sloth.log.2`) beside it, each up to 512 KB. It records what the program did and what went wrong; **it never stores the text that was read**. If something does not work, that is where to look.
 
-Para ler a seleção, o programa a copia como se você tivesse apertado Ctrl+C e depois devolve à área de transferência o que havia antes. Essa cópia entra no histórico da área de transferência do Windows (Win+V), como qualquer cópia. Se você usa a sincronização desse histórico com a nuvem, o texto lido vai junto.
+To read the selection, the program copies it as if you had pressed Ctrl+C, then puts back on the clipboard what was there before. That copy enters the Windows clipboard history (Win+V), like any copy. If you sync that history to the cloud, the text that was read goes with it.
 
-## Desinstalar
+## Uninstall
 
-Na pasta do programa, no PowerShell:
+In the program's folder, in PowerShell:
 
 ```
 cd $env:LOCALAPPDATA\Programs\Sloth
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
-O Windows novo bloqueia arquivos `.ps1` por padrão; o `-ExecutionPolicy Bypass` libera só esta execução e não precisa de direitos de administrador.
+A stock Windows blocks `.ps1` files by default; `-ExecutionPolicy Bypass` allows this one run only and needs no administrator rights.
 
-Ele fecha o Sloth, tira o "Abrir com o Windows", o atalho do menu Iniciar, a voz e o registro de funcionamento, as bibliotecas, as configurações, a última leitura e a pasta do programa. Não pergunta nada. O seu arquivo `pronuncias.txt` fica, e o final do texto diz onde está.
+It closes Sloth and removes "Abrir com o Windows", the Start menu shortcut, the voice and the log, the libraries, the settings, the last reading and the program's folder. It asks nothing. Your `pronuncias.txt` file stays, and the end of its output says where it is.
 
-### O que a desinstalação deixa
+### What uninstalling leaves
 
-Ficam no computador o `uv` (o programa que instala as bibliotecas), o cache dele e o Python que ele tenha baixado, porque você pode usar o `uv` para outras coisas. O cache tem cerca de 2 GB e é onde as bibliotecas realmente ficam: a pasta `.venv` só aponta para lá, então apagá-la libera quase nada. Para tirar tudo isso, no PowerShell, nesta ordem:
+`uv` (the program that installs the libraries), its cache and any Python it downloaded stay on the computer, because you may use `uv` for other things. The cache is about 2 GB and is where the libraries really live: the `.venv` folder only points there, so deleting it frees almost nothing. To remove all of it, in PowerShell, in this order:
 
 ```
 uv cache clean
@@ -134,27 +138,27 @@ Remove-Item -Recurse -Force (uv python dir)
 Remove-Item "$env:USERPROFILE\.local\bin\uv.exe", "$env:USERPROFILE\.local\bin\uvx.exe", "$env:USERPROFILE\.local\bin\uvw.exe"
 ```
 
-O primeiro comando precisa do `uv` ainda instalado, por isso vem antes do último.
+The first command needs `uv` to still be installed, which is why it comes before the last one.
 
-## O que ele usa
+## What it uses
 
-Esta lista é só uma cortesia: vale a licença de cada projeto, não o que está escrito aqui.
+This list is only a courtesy: each project's own license applies, not what is written here.
 
-| Projeto | Para quê | Licença |
+| Project | What for | License |
 |---|---|---|
-| onnxruntime-gpu | rodar o modelo na placa | MIT |
-| Bibliotecas da NVIDIA (CUDA, cuDNN) | rodar na placa | licença própria da NVIDIA; o instalador as baixa do PyPI e este projeto não as redistribui |
-| kokoro-onnx | usar o modelo | MIT |
-| Modelo Kokoro | a voz | Apache-2.0 |
-| espeak-ng | transformar texto em fonemas | GPL-3.0 |
-| pystray | o ícone da bandeja | LGPL-3.0 |
-| sounddevice | tocar o som | MIT |
-| Pillow | desenhar o ícone | MIT-CMU (HPND) |
+| onnxruntime-gpu | running the model on the card | MIT |
+| NVIDIA libraries (CUDA, cuDNN) | running on the card | NVIDIA's own license; the installer downloads them from PyPI and this project does not redistribute them |
+| kokoro-onnx | using the model | MIT |
+| Kokoro model | the voice | Apache-2.0 |
+| espeak-ng | turning text into phonemes | GPL-3.0 |
+| pystray | the tray icon | LGPL-3.0 |
+| sounddevice | playing the sound | MIT |
+| Pillow | drawing the icon | MIT-CMU (HPND) |
 
-## O que pode vir depois
+## What may come later
 
-Reconhecer o idioma de cada trecho e ler o inglês com uma segunda voz. Hoje não existe.
+Recognising the language of each passage and reading English with a second voice. It does not exist today.
 
-## Como foi pensado
+## How it was designed
 
-O desenho completo e as razões de cada decisão estão em `docs/superpowers/specs/2026-12-22-sloth-design.md`.
+The full design and the reasons for each decision are in `docs/superpowers/specs/2026-12-22-sloth-design.md`.
