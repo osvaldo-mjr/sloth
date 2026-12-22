@@ -7,7 +7,7 @@ from sloth.blocks import Block, Kind
 
 _HEADINGS = {f"h{n}": n for n in range(1, 7)}
 _TEXT_BLOCKS = {"p", "div", "blockquote", "section", "article"}
-_DROPPED = {"script", "style", "svg", "template"}
+_DROPPED = {"script", "style", "svg", "template", "button"}
 _BREAK = object()  # a line break inside the block being collected
 
 
@@ -41,13 +41,17 @@ class _Reader(HTMLParser):
         self.blocks: list[Block] = []
         self._ignored: str | None = None  # the dropped element we are inside, and its depth
         self._ignored_depth = 0
-        self._lists: list[list] = []  # [ordered, next number] per open list
-        self._items = 0  # open li elements, which own the text of block elements inside them
+        self._lists: list[list] = []  # [ordered, next number, li open] per open list
         self._in_cell = False
         self._row: list[str] | None = None
         self._in_pre = False
         self._pre: list[str] = []
         self._cur: dict | None = None  # {"kind", "level", "number", "parts"}
+
+    @property
+    def _items(self) -> int:
+        """Open li elements, which own the text of block elements inside them."""
+        return sum(1 for entry in self._lists if entry[2])
 
     # -- collecting ------------------------------------------------------------------------
 
@@ -98,14 +102,14 @@ class _Reader(HTMLParser):
         elif tag in ("ul", "ol"):
             self.flush()
             start = _integer(attributes.get("start"))
-            self._lists.append([tag == "ol", 1 if start is None else start])
+            self._lists.append([tag == "ol", 1 if start is None else start, False])
         elif tag == "li" and self._lists:
-            ordered, following = self._lists[-1]
+            ordered, following, _ = self._lists[-1]
             value = _integer(attributes.get("value"))
             number = (following if value is None else value) if ordered else None
             if ordered:
                 self._lists[-1][1] = number + 1
-            self._items += 1
+            self._lists[-1][2] = True  # a li left open is closed by the next one; _open flushes it
             self._open(Kind.ITEM, level=len(self._lists) - 1, number=number)
         elif tag == "table":
             self.flush()
@@ -142,7 +146,10 @@ class _Reader(HTMLParser):
             self._lists.pop()
         elif tag == "li" and self._items:
             self.flush()
-            self._items -= 1
+            for entry in reversed(self._lists):
+                if entry[2]:
+                    entry[2] = False
+                    break
         elif tag in ("td", "th") and self._in_cell:
             self._in_cell = False
             text = self._text(self._cur["parts"]) if self._cur else ""

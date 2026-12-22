@@ -60,3 +60,14 @@ def test_paragraphs_inside_a_list_item_belong_to_the_item():
 
 def test_nothing_in_nothing_out():
     assert blocks_from_html("") == [] and blocks_from_html(b"") == []
+
+
+def test_list_items_whose_closing_tags_are_omitted():
+    assert blocks_from_html('<ul><li>a<li>b</ul><p>depois</p>') == [B(K.ITEM, "a"), B(K.ITEM, "b"), B(K.PARAGRAPH, "depois")]
+    assert blocks_from_html('<ul><li>a<ul><li>b<li>c</ul><li>d</ul><p>depois</p>') == [
+        B(K.ITEM, "a"), B(K.ITEM, "b", level=1), B(K.ITEM, "c", level=1), B(K.ITEM, "d"), B(K.PARAGRAPH, "depois")]
+
+
+def test_a_buttons_label_is_interface_and_is_dropped():
+    html = '<div><div>python</div><button>Copy</button><pre><code>x=1</code></pre></div>'
+    assert blocks_from_html(html) == [B(K.PARAGRAPH, "python"), B(K.CODE, "x=1")]
