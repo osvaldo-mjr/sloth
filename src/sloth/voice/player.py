@@ -111,5 +111,21 @@ class Player:
         self._stopped.clear()
 
     def close(self) -> None:
-        """Gives the sound device back. A later play opens a fresh stream."""
+        """Gives the sound device back at once, dropping what it still holds. A later play opens a fresh stream."""
         self._detach()
+
+    def drain(self) -> None:
+        """Gives the sound device back once what was written has been heard: the stream is stopped, which waits for its
+        buffer to play out, then closed. A stream another thread is writing to is left to that writer. A later play
+        opens a fresh stream, on whatever device is the default by then."""
+        with self._lock:
+            if self._writing:
+                return
+            stream, self._stream = self._stream, None
+        if stream is None:
+            return
+        for step in (stream.stop, stream.close):
+            try:
+                step()
+            except Exception:
+                pass

@@ -364,11 +364,14 @@ class FakePlayer:
     def close(self):
         self.log.append("close")
 
+    def drain(self):
+        self.log.append("drain")
 
-def test_the_short_tone_plays_then_pads_with_silence_then_releases_the_device():
+
+def test_the_short_tone_plays_then_releases_the_device_once_it_has_been_heard():
     log = []
     ShortTone(lambda: FakePlayer(log), lambda work: work())()
-    assert log == ["resume", "play", ("silence", 100), "close"]
+    assert log == ["resume", "play", "drain"]  # a close would abort, cutting what the device still holds
 
 
 def test_a_tone_asked_for_while_one_sounds_is_skipped():
@@ -381,10 +384,10 @@ def test_a_tone_asked_for_while_one_sounds_is_skipped():
     tone()  # skipped: returns at once without touching a player
     release.set()
     first.join()
-    assert log == ["resume", "play", ("silence", 100), "close"]
+    assert log == ["resume", "play", "drain"]
 
 
-def test_a_failing_player_does_not_raise_and_still_closes():
+def test_a_failing_player_does_not_raise_and_still_releases_the_device():
     log = []
 
     class Broken(FakePlayer):
@@ -392,4 +395,4 @@ def test_a_failing_player_does_not_raise_and_still_closes():
             raise OSError("no device")
 
     ShortTone(lambda: Broken(log), lambda work: work())()
-    assert log == ["resume", "close"]
+    assert log == ["resume", "drain"]

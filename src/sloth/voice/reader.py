@@ -197,6 +197,9 @@ class Reader:
                 except queue.Empty:
                     continue
                 if item is None:
+                    # The reading ended by itself: the device is given back once its last pause is heard, so the next
+                    # reading opens the device the person has now. A stop, a replacement or an error never gets here.
+                    self._player.drain()
                     return
                 if isinstance(item, Exception):
                     raise item

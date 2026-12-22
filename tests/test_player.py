@@ -167,6 +167,53 @@ def test_a_stop_during_the_opening_of_the_stream_writes_nothing_and_leaves_nothi
     assert streams[0].closed
 
 
+class DrainingStream(FakeStream):
+    def __init__(self, gate=None):
+        super().__init__(gate)
+        self.order = []
+
+    def stop(self):
+        self.order.append("stop")  # sounddevice's stop waits for what is buffered to be heard
+
+    def abort(self):
+        self.order.append("abort")
+        super().abort()
+
+    def close(self):
+        self.order.append("close")
+        super().close()
+
+
+def test_drain_lets_the_buffered_sound_play_out_then_closes():
+    streams = []
+    player = Player(open_stream=lambda rate: streams.append(DrainingStream()) or streams[-1])
+    player.play(np.ones(100, dtype=np.float32))
+    player.drain()
+    assert streams[0].order == ["stop", "close"]  # never abort: that drops what the device still holds
+    assert player.play(np.ones(10, dtype=np.float32)) is True and len(streams) == 2  # the next one opens afresh
+
+
+def test_drain_with_nothing_open_does_nothing():
+    player, streams = make()
+    player.drain()
+    assert streams == []
+
+
+def test_drain_leaves_a_stream_that_another_thread_is_writing_to():
+    gate = threading.Event()
+    streams = []
+    player = Player(open_stream=lambda rate: streams.append(DrainingStream(gate)) or streams[-1])
+    thread = threading.Thread(target=lambda: player.play(np.ones(100, dtype=np.float32)))
+    thread.start()
+    end = time.monotonic() + 2
+    while not (streams and streams[0].written.is_set()) and time.monotonic() < end:
+        time.sleep(0.005)
+    player.drain()
+    assert streams[0].order == []
+    gate.set()
+    thread.join(2)
+
+
 def test_play_after_close_opens_a_fresh_stream():
     player, streams = make()
     player.play(np.ones(10, dtype=np.float32))

@@ -63,6 +63,7 @@ class FakePlayer:
         self._lock = threading.Lock()
         self.fail_next = False
         self.closes = 0
+        self.drains = []
 
     def _do(self, call):
         if self.stopped:
@@ -91,6 +92,10 @@ class FakePlayer:
 
     def close(self):
         self.closes += 1
+
+    def drain(self):
+        with self._lock:
+            self.drains.append(len(self.calls))  # how much had been played when the device was given back
 
 
 class FakeTimer:
@@ -242,6 +247,43 @@ def test_the_sound_device_is_released_when_the_engine_is():
     assert player.closes == 0
     FakeTimer.made[-1].fn()
     assert engine.unloads == 1 and player.closes == 1
+    reader.shutdown()
+
+
+def test_a_reading_that_ends_by_itself_gives_the_sound_device_back_after_its_last_pause():
+    # So the next reading opens the device the person has now, not the one open five minutes ago.
+    reader, engine, player = make()
+    reader.start([S("a", Pause.SENTENCE), S("b", Pause.END)], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    assert player.drains == [4] and player.closes == 0
+    reader.shutdown()
+
+
+def test_a_stopped_reading_does_not_drain():
+    reader, engine, player = make(FakeEngine(delay=0.05))
+    reader.start([S(str(i), Pause.SENTENCE) for i in range(50)], 1.3)
+    assert wait_for(lambda: player.calls)
+    reader.stop()
+    reader.shutdown()
+    assert player.drains == []
+
+
+def test_a_replaced_reading_does_not_drain_and_its_successor_does():
+    reader, engine, player = make(FakeEngine(delay=0.01))
+    reader.start([S("old%d" % i, Pause.SENTENCE) for i in range(40)], 1.3)
+    assert wait_for(lambda: player.calls)
+    reader.start([S("new", Pause.END)], 1.3)
+    assert wait_for(lambda: engine.spoken.count("new") == 1 and not reader.reading)
+    assert len(player.drains) == 1 and player.drains[0] == len(player.calls)
+    reader.shutdown()
+
+
+def test_a_failed_reading_does_not_drain():
+    errors = []
+    reader, engine, player = make(FakeEngine(error=GpuUnavailable("no card")), errors=errors)
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: errors and not reader.reading)
+    assert player.drains == []
     reader.shutdown()
 
 

@@ -82,7 +82,7 @@ def beep_samples() -> np.ndarray:
 
 
 class ShortTone:
-    """The short sound for "nothing to read": a player of its own, opened for the tone and closed right after it."""
+    """The short sound for "nothing to read": a player of its own, opened for the tone and given back once it is heard."""
 
     def __init__(self, make_player: Callable[[], object], start_thread: Callable[[Callable[[], None]], None] | None = None) -> None:
         self._make_player = make_player
@@ -100,9 +100,8 @@ class ShortTone:
             try:
                 player.resume()
                 player.play(beep_samples())
-                player.silence(100)  # so the tail of the tone is not cut by closing the stream
             finally:
-                player.close()
+                player.drain()  # not close: that aborts the stream and cuts what the device has not played yet
         except Exception:
             _log.warning("the short sound could not be played", exc_info=True)
         finally:
