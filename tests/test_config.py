@@ -1,7 +1,11 @@
-"""Loading and saving the settings: defaults, round trip, and each bad value falling back alone."""
+"""Loading and saving the settings: defaults, round trip, each bad value falling back alone, the file written at the
+first start, and a save from the tray that leaves a hand edit alone."""
 import json
 
-from sloth.config import Settings, load_settings, save_settings
+import pytest
+
+from sloth.config import (COPY_CHORDS, PAUSE_NAMES, Settings, load_settings, save_setting, save_settings,
+                          write_defaults)
 
 
 def ok(combo: str) -> bool:
@@ -97,8 +101,98 @@ def test_boundaries_are_accepted(tmp_path):
     path = tmp_path / "config.json"
     write(path, {"speed": 0.5, "idle_minutes": 0})
     assert load(path) == (Settings(speed=0.5, idle_minutes=0), False)
-    write(path, {"speed": 2.5})
-    assert load(path)[0].speed == 2.5
+    write(path, {"speed": 2.0})
+    assert load(path)[0].speed == 2.0
+
+
+def test_a_speed_above_two_is_refused_because_the_voice_refuses_it(tmp_path):
+    path = tmp_path / "config.json"
+    for speed in (2.01, 2.4, 2.5):
+        write(path, {"speed": speed})
+        assert load(path) == (Settings(), True), speed
+
+
+def test_a_file_saved_with_a_byte_order_mark_is_read(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"speed": 1.5, "hotkey": "ctrl+alt+f9"}).encode())
+    assert load(path) == (Settings(speed=1.5, hotkey="ctrl+alt+f9"), False)
+
+
+def test_the_copy_chord(tmp_path):
+    path = tmp_path / "config.json"
+    assert Settings().copy_chord == "ctrl+c"
+    write(path, {"copy_chord": "ctrl+insert"})
+    assert load(path) == (Settings(copy_chord="ctrl+insert"), False)
+    for value in ("ctrl+v", "", 3, "Ctrl+Insert"):
+        write(path, {"copy_chord": value})
+        assert load(path) == (Settings(), True), value
+
+
+def test_the_copy_chords_accepted_are_the_ones_the_keyboard_can_send():
+    from sloth.win import keys
+
+    assert set(COPY_CHORDS) == set(keys._CHORDS)
+
+
+def test_pause_names_are_the_pauses_of_the_reader():
+    from sloth.speech.segments import Pause
+
+    assert PAUSE_NAMES == tuple(pause.value for pause in Pause)
+    assert set(Settings().pauses_ms) == set(PAUSE_NAMES)
+
+
+def test_defaults_are_written_when_there_is_no_file(tmp_path):
+    path = tmp_path / "Sloth" / "config.json"
+    write_defaults(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data == {"speed": 1.3, "voice": "pf_dora", "language": "pt-br", "idle_minutes": 5,
+                    "hotkey": "ctrl+shift+space", "copy_chord": "ctrl+c", "keep_last_reading": True,
+                    "pauses_ms": {"clause": 120, "sentence": 250, "line": 350, "item": 350, "cell": 200,
+                                  "paragraph": 600, "heading": 800, "end": 0}}
+    assert load(path) == (Settings(), False)
+
+
+def test_defaults_never_overwrite_a_file_that_is_there(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{meu arquivo", encoding="utf-8")
+    write_defaults(path)
+    assert path.read_text(encoding="utf-8") == "{meu arquivo"
+
+
+def test_saving_one_setting_keeps_what_was_edited_by_hand_meanwhile(tmp_path):
+    path = tmp_path / "config.json"
+    in_memory = Settings()
+    save_settings(path, in_memory)
+    edited = json.loads(path.read_text(encoding="utf-8"))
+    edited["hotkey"], edited["pauses_ms"]["sentence"], edited["note"] = "ctrl+alt+f9", 400, "mine"
+    path.write_text(json.dumps(edited), encoding="utf-8")
+    in_memory.speed = 1.6
+    save_setting(path, in_memory, "speed")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved == {**edited, "speed": 1.6}
+    assert [p.name for p in tmp_path.iterdir()] == ["config.json"]
+
+
+def test_saving_one_setting_reads_a_byte_order_mark(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"hotkey": "ctrl+alt+f9"}).encode())
+    save_setting(path, Settings(voice="pm_alex"), "voice")
+    assert json.loads(path.read_text(encoding="utf-8")) == {"hotkey": "ctrl+alt+f9", "voice": "pm_alex"}
+
+
+def test_saving_one_setting_without_a_file_writes_them_all(tmp_path):
+    path = tmp_path / "config.json"
+    save_setting(path, Settings(speed=1.7), "speed")
+    assert load(path) == (Settings(speed=1.7), False)
+
+
+def test_saving_one_setting_never_overwrites_a_file_it_cannot_read(tmp_path):
+    path = tmp_path / "config.json"
+    for broken in ("{a meio caminho", "[1, 2]"):
+        path.write_text(broken, encoding="utf-8")
+        with pytest.raises(ValueError):
+            save_setting(path, Settings(speed=1.7), "speed")
+        assert path.read_text(encoding="utf-8") == broken
 
 
 def test_default_checker_uses_parse_combo_from_the_keys_module(tmp_path, monkeypatch):
