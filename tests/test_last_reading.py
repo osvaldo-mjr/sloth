@@ -1,0 +1,38 @@
+from casefile import load_case, parse_spoken_line
+
+from sloth.capture import Captured
+from sloth.last_reading import write_last_reading
+from sloth.speech.segments import Pause, Segment
+
+SEGMENTS = [Segment("Olá, mundo.", Pause.SENTENCE), Segment("Segunda >> linha", Pause.PARAGRAPH), Segment("Fim", Pause.END)]
+
+
+def test_segment_lines_parse_back(tmp_path):
+    path = tmp_path / "ultima-leitura.txt"
+    write_last_reading(path, Captured(html=None, text="Olá, mundo.\nSegunda"), SEGMENTS)
+    lines = path.read_text(encoding="utf-8").split("\n")
+    spoken = lines[lines.index("== spoken") + 1 :]
+    assert [parse_spoken_line(line) for line in spoken if line.strip()] == SEGMENTS
+
+
+def test_written_file_is_a_loadable_case_with_the_text(tmp_path):
+    path = tmp_path / "x.txt"
+    write_last_reading(path, Captured(html=None, text="Olá\nmundo"), SEGMENTS)
+    case = load_case(path)
+    assert case.text == "Olá\nmundo" and case.html is None and case.spoken == SEGMENTS
+
+
+def test_html_is_decoded_with_errors_replaced(tmp_path):
+    path = tmp_path / "x.txt"
+    html = "<p>ação</p>".encode("utf-8") + b"\xff"
+    write_last_reading(path, Captured(html=html, text="ação"), SEGMENTS[:1])
+    case = load_case(path)
+    assert case.html == "<p>ação</p>\ufffd" and case.text is None
+
+
+def test_no_temporary_file_is_left_and_an_old_file_is_replaced(tmp_path):
+    path = tmp_path / "x.txt"
+    write_last_reading(path, Captured(None, "um"), SEGMENTS[:1])
+    write_last_reading(path, Captured(None, "dois"), SEGMENTS[:1])
+    assert load_case(path).text == "dois"
+    assert [p.name for p in tmp_path.iterdir()] == ["x.txt"]
