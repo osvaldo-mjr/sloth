@@ -57,7 +57,7 @@ OLD_WAY_TEXT = " ".join([
 ])
 
 RAM_SENTENCE = "O leitor usa 1,7 GB de memória RAM da placa."
-RAM_WRITINGS = [("RAM", "3-RAM.wav"), ("ram", "3-ram.wav"), ("rame", "3-rame.wav"), ("rã", "3-ra.wav")]
+RAM_WRITINGS = [("RAM", "3-ram-maiuscula.wav"), ("ram", "3-ram-minuscula.wav"), ("rame", "3-rame.wav"), ("rã", "3-ra.wav")]
 
 PAUSE_NAMES_PT = {
     Pause.CLAUSE: "pausa curta", Pause.SENTENCE: "fim de frase", Pause.LINE: "linha", Pause.ITEM: "item",
