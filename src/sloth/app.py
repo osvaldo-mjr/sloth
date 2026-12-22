@@ -15,7 +15,7 @@ from sloth.config import Settings
 from sloth.speech import prepare
 from sloth.speech.pronounce import builtin_pronunciations, parse_pronunciations
 from sloth.speech.segments import Segment
-from sloth.voice.engine import SAMPLE_RATE, GpuUnavailable, ModelMissing
+from sloth.voice.engine import SAMPLE_RATE, ModelMissing, is_card_failure
 
 _log = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def _from_package(error: BaseException, package: str) -> bool:
 
 def describe_error(error: BaseException) -> str:
     """The notice a reader error becomes."""
-    if isinstance(error, GpuUnavailable) or _from_package(error, "onnxruntime"):
+    if is_card_failure(error):
         return texts.NO_GPU
     if isinstance(error, ModelMissing):
         return texts.MODEL_MISSING

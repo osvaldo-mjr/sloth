@@ -20,6 +20,17 @@ class ModelMissing(RuntimeError):
     """A model file is not there."""
 
 
+class NothingToSay(ValueError):
+    """The voice found nothing it could pronounce in a segment. It never carries the segment's text."""
+
+
+def is_card_failure(error: BaseException) -> bool:
+    """True for an error that means the card could not be used: GpuUnavailable, or anything onnxruntime raised."""
+    if isinstance(error, GpuUnavailable):
+        return True
+    return any(cls.__module__.split(".")[0] == "onnxruntime" for cls in type(error).__mro__)
+
+
 class Engine(Protocol):
     voice: str
 
@@ -57,11 +68,20 @@ class KokoroEngine:
             return
         self._check_files()
         import onnxruntime
+
+        # Official builds send usage events to Microsoft unless told not to; nothing else may touch the library first.
+        # The library's own note says one start-up event may still precede this call.
+        onnxruntime.disable_telemetry_events()
         from kokoro_onnx import Kokoro
 
+        # Only errors reach a console: the start-up warnings (Memcpy nodes, ScatterND) read like a failure and are not.
+        onnxruntime.set_default_logger_severity(3)
+        options = onnxruntime.SessionOptions()
+        options.log_severity_level = 3
         onnxruntime.preload_dlls()
         session = onnxruntime.InferenceSession(
             str(self.model_path),
+            sess_options=options,
             providers=[("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}), "CPUExecutionProvider"],
         )
         if session.get_providers()[0] != "CUDAExecutionProvider":
@@ -78,7 +98,13 @@ class KokoroEngine:
         import numpy as np
 
         self.load()
-        samples, _rate = self._kokoro.create(text, voice=self.voice, speed=speed, lang=self.language)
+        try:
+            samples, _rate = self._kokoro.create(text, voice=self.voice, speed=speed, lang=self.language)
+        except ValueError as error:
+            if str(error).startswith("Nothing to synthesize"):
+                # kokoro-onnx quotes the segment in its message; the text read never travels further than here.
+                raise NothingToSay(f"a segment of {len(text)} characters produced no phonemes") from None
+            raise
         return np.asarray(samples, dtype=np.float32)
 
     def voices(self) -> list[str]:
