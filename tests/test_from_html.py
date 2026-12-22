@@ -120,3 +120,38 @@ def test_a_payload_whose_offsets_cannot_be_used_does_not_read_its_header():
 def test_a_payload_with_crlf_inside_its_html():
     fragment = "<p>um\r\ndois</p>\r\n<ul>\r\n<li>três</li>\r\n</ul>"
     assert blocks_from_html(clipboard_payload(fragment)) == [B(K.PARAGRAPH, "um dois"), B(K.ITEM, "três")]
+
+
+@pytest.mark.parametrize("value", ["pre-wrap", "pre", "pre-line", "break-spaces", "PRE-WRAP"])
+def test_a_newline_is_a_line_break_where_the_style_keeps_newlines(value):
+    html = f'<p style="margin: 0; white-space: {value};">Pergunta?\na) primeira\nb) segunda</p>'
+    assert blocks_from_html(html) == [B(K.PARAGRAPH, "Pergunta?\na) primeira\nb) segunda")]
+
+
+def test_a_newline_at_the_edges_of_a_kept_text_makes_no_empty_line():
+    html = '<p style="white-space: pre-wrap">\nPergunta?\n\na) primeira\r\nb) segunda\n</p><p>depois</p>'
+    assert blocks_from_html(html) == [B(K.PARAGRAPH, "Pergunta?\na) primeira\nb) segunda"), B(K.PARAGRAPH, "depois")]
+
+
+def test_the_kept_newlines_are_inherited_until_an_element_sets_them_otherwise():
+    html = ('<div style="white-space: pre-wrap"><span>um\ndois</span><p style="white-space: normal">três\nquatro</p>'
+            '<p><b>cinco</b>\nseis</p></div><p>sete\noito</p>')
+    assert blocks_from_html(html) == [B(K.PARAGRAPH, "um\ndois"), B(K.PARAGRAPH, "três quatro"),
+                                      B(K.PARAGRAPH, "cinco\nseis"), B(K.PARAGRAPH, "sete oito")]
+    assert blocks_from_html('<p style="white-space: pre-wrap">a<span style="white-space: nowrap">b\nc</span>\nd</p>') == [
+        B(K.PARAGRAPH, "ab c\nd")]
+
+
+def test_kept_newlines_inside_a_list_item_are_lines_of_the_item():
+    html = '<ol><li><p style="white-space: pre-wrap;">Qual?\na) um\nb) dois</p></li></ol><p>Fim</p>'
+    assert blocks_from_html(html) == [B(K.ITEM, "Qual?\na) um\nb) dois", number=1), B(K.PARAGRAPH, "Fim")]
+
+
+def test_kept_newlines_end_with_their_element_even_after_void_and_unclosed_tags():
+    html = '<div style="white-space: pre-wrap">a<br>b<img src="x.png">\nc<ul><li>d\ne</ul></div><p>f\ng</p>'
+    assert blocks_from_html(html) == [B(K.PARAGRAPH, "a\nb\nc"), B(K.ITEM, "d\ne"), B(K.PARAGRAPH, "f g")]
+
+
+def test_a_style_that_only_mentions_white_space_elsewhere_changes_nothing():
+    assert blocks_from_html('<p style="--white-space: pre; x-white-space: pre">a\nb</p>') == [B(K.PARAGRAPH, "a b")]
+    assert blocks_from_html('<pre style="white-space: pre-wrap">x = 1\ny = 2</pre>') == [B(K.CODE, "x = 1\ny = 2")]

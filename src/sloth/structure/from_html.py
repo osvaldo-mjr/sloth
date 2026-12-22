@@ -12,6 +12,13 @@ _TEXT_BLOCKS = {"p", "div", "blockquote", "section", "article", "header", "foote
 _ENDS_AN_IMPLIED_LIST = {"pre", "ul", "ol", "table", "tr", *_HEADINGS, *_TEXT_BLOCKS}
 _DROPPED = {"script", "style", "svg", "template", "button"}
 _BREAK = object()  # a line break inside the block being collected
+# Elements with no end tag: they never open a scope of their own, so they are not put on the white-space stack.
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+# Where these values of `white-space` hold, a newline in the text is a line break, as a <br> is. An assistant's chat
+# panel copies a question and its options so: one <p style="white-space: pre-wrap"> with real newlines in it.
+_KEEPS_NEWLINES = {"pre", "pre-wrap", "pre-line", "break-spaces"}
+_INHERITS = {"inherit", "unset", "revert", "revert-layer"}
+_WHITE_SPACE = re.compile(r"(?:^|;)\s*white-space\s*:\s*([^;!]*)", re.IGNORECASE)
 
 
 def blocks_from_html(html: bytes | str) -> list[Block]:
@@ -54,6 +61,24 @@ class _Reader(HTMLParser):
         self._in_pre = False
         self._pre: list[str] = []
         self._cur: dict | None = None  # {"kind", "level", "number", "parts"}
+        self._white_space: list[tuple[str, bool]] = []  # (tag, keeps newlines) per open element, innermost last
+
+    @property
+    def _keeps_newlines(self) -> bool:
+        return bool(self._white_space) and self._white_space[-1][1]
+
+    def _enter(self, tag: str, style: str | None) -> None:
+        """Opens `tag`'s white-space scope: what its style sets, or what it inherits from the element around it."""
+        declared = _WHITE_SPACE.findall(style or "")
+        value = declared[-1].strip().lower() if declared else "inherit"
+        self._white_space.append((tag, self._keeps_newlines if value in _INHERITS else value in _KEEPS_NEWLINES))
+
+    def _leave(self, tag: str) -> None:
+        """Closes the innermost open `tag`, and with it whatever was left open inside it (an li with no end tag)."""
+        for index in range(len(self._white_space) - 1, -1, -1):
+            if self._white_space[index][0] == tag:
+                del self._white_space[index:]
+                return
 
     @property
     def _items(self) -> int:
@@ -106,6 +131,8 @@ class _Reader(HTMLParser):
         if self._in_pre:
             return
         attributes = dict(attrs)
+        if tag not in _VOID and tag != "pre":  # a pre is code, read as it is today
+            self._enter(tag, attributes.get("style"))
         if tag in _ENDS_AN_IMPLIED_LIST:
             self._leave_implied_list()
         if tag == "pre":
@@ -157,6 +184,7 @@ class _Reader(HTMLParser):
                 if code.strip():
                     self.blocks.append(Block(Kind.CODE, code))
             return
+        self._leave(tag)
         if tag in ("ul", "ol") and self._lists:
             self.flush()
             self._lists.pop()
@@ -194,7 +222,13 @@ class _Reader(HTMLParser):
                 self._open(Kind.ITEM, level=len(self._lists) - 1)
             else:
                 self._open(Kind.PARAGRAPH)
-        self._cur["parts"].append(data)
+        if not self._keeps_newlines:
+            self._cur["parts"].append(data)
+            return
+        for index, line in enumerate(data.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
+            if index:
+                self._line_break()  # a newline at the very start of the text finds no parts and makes no line
+            self._cur["parts"].append(line)
 
 
 def _integer(value: str | None) -> int | None:
