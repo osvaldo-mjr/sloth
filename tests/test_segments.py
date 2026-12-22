@@ -1,3 +1,5 @@
+"""Pins how blocks are cut into segments and which named pause follows each, and what `prepare` reads from."""
+
 from sloth.blocks import Block, Kind
 from sloth.speech import prepare
 from sloth.speech.segments import Pause, Segment, segments_from_blocks

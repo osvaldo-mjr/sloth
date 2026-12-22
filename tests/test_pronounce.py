@@ -1,3 +1,5 @@
+"""Pins how the pronunciation table is read from its file and applied to a sentence."""
+
 from sloth.speech.pronounce import apply_pronunciations, builtin_pronunciations, parse_pronunciations
 
 

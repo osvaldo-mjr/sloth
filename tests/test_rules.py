@@ -1,3 +1,5 @@
+"""Pins what `clean` leaves of one piece of text: one assertion per case a listener would notice."""
+
 from sloth.speech.rules import clean
 
 
@@ -7,6 +9,15 @@ def test_emoji_and_what_travels_with_them_are_not_read():
     assert clean("👨‍👩‍👧 família 🇧🇷 ok 👍🏽") == "família ok"
     assert clean("1️⃣ primeiro") == "1 primeiro"
     assert clean("⚠️ Atenção") == "Atenção"
+
+
+def test_a_removed_emoji_leaves_no_gap_before_punctuation_or_an_emphasis_marker():
+    assert clean("Pronto ✅.") == "Pronto."
+    assert clean("Feito 🎉, e agora") == "Feito, e agora"
+    assert clean("*Feito ✅*") == "Feito"
+    assert clean("(veja 👇)") == "(veja)"
+    assert clean("Feito✅O") == "Feito O"  # glued between two words, it still separates them
+    assert clean("a . b") == "a . b"  # spacing the author wrote is left as written
 
 
 def test_markdown_leftovers():
@@ -26,6 +37,8 @@ def test_arrows_become_commas():
 def test_symbols_inside_words_and_maths_stay():
     assert clean("snake_case, C# e 2*3") == "snake_case, C# e 2*3"
     assert clean("1,7 GB às 15h30") == "1,7 GB às 15h30"
+    assert clean("2**3 + 2**4") == "2**3 + 2**4"
+    assert clean("`x**2` ou `x**3`") == "x**2 ou x**3"
 
 
 def test_what_has_nothing_to_say_is_empty():

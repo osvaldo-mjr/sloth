@@ -54,8 +54,19 @@ def _drop_invisible(text: str) -> str:
     return "".join(c for c in text if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf"))
 
 
+_REMOVED = "\x00"  # control characters are gone by now, so this one can only mean "a symbol was taken out here"
+_REMOVED_RUN = re.compile(rf"\s*{_REMOVED}+(?=(\w)?)")
+
+
+def _remove(text: str, removable) -> str:
+    """Takes out every `removable` character with the space before it. A space is put back only when a word follows,
+    so `Pronto ✅.` is `Pronto.` and `*Feito ✅*` keeps its emphasis closed, while `Feito✅O` is still two words."""
+    marked = "".join(_REMOVED if removable(c) else c for c in text)
+    return _REMOVED_RUN.sub(lambda m: " " if m.group(1) else "", marked)
+
+
 def _drop_emoji(text: str) -> str:
-    return "".join(" " if _is_emoji(c) else "" if _within(c, _TRAVELS_WITH_EMOJI) else c for c in text)
+    return _remove(text, lambda c: _is_emoji(c) or _within(c, _TRAVELS_WITH_EMOJI))
 
 
 _ARROW = "(?:[" + re.escape("".join(sorted(_ARROWS))) + "]|-+>|=+>)"
@@ -68,18 +79,19 @@ def _arrows_to_commas(text: str) -> str:
 
 
 def _drop_decoration(text: str) -> str:
-    return "".join(" " if _is_decoration(c) else c for c in text)
+    return _remove(text, _is_decoration)
 
 
 _MARKDOWN = (
     (re.compile(r"!\[([^\]]*)\]\([^)]*\)"), r"\1"),  # ![alt](url) is its alt
     (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),  # [text](url) is its text
-    # emphasis opens on something other than its own marker, so a run like ***** is left for _drop_symbol_runs
-    (re.compile(r"\*\*([^*].*?)\*\*"), r"\1"),
-    (re.compile(r"(?<!\w)__([^_].*?)__(?!\w)"), r"\1"),
-    (re.compile(r"~~([^~].*?)~~"), r"\1"),
-    (re.compile(r"(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?![\w*])"), r"\1"),  # *x*, but 2*3 stays
-    (re.compile(r"(?<![\w_])_(?![\s_])(.+?)(?<!\s)_(?![\w_])"), r"\1"),  # _x_, but snake_case stays
+    # Emphasis has one shape: its markers touch its content and no word, so 2**3, 2*3 and snake_case stay, and a
+    # run like ***** is left whole for _drop_symbol_runs.
+    (re.compile(r"(?<![\w*])\*\*(?![\s*])(.+?)(?<!\s)\*\*(?![\w*])"), r"\1"),
+    (re.compile(r"(?<![\w_])__(?![\s_])(.+?)(?<!\s)__(?![\w_])"), r"\1"),
+    (re.compile(r"(?<![\w~])~~(?![\s~])(.+?)(?<!\s)~~(?![\w~])"), r"\1"),
+    (re.compile(r"(?<![\w*])\*(?![\s*])(.+?)(?<!\s)\*(?![\w*])"), r"\1"),
+    (re.compile(r"(?<![\w_])_(?![\s_])(.+?)(?<!\s)_(?![\w_])"), r"\1"),
     (re.compile(r"`"), ""),
     (re.compile(r"^\s*#+(?:\s+|$)"), ""),  # a heading's leading #, but C# stays
 )
