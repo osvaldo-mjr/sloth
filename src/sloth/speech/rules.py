@@ -30,16 +30,11 @@ _DECORATION = (
 _ARROWS = frozenset(chr(c) for c in range(0x2190, 0x2C00) if "ARROW" in unicodedata.name(chr(c), ""))
 
 
-def _within(char: str, ranges: tuple[tuple[int, int], ...]) -> bool:
-    return any(low <= ord(char) <= high for low, high in ranges)
-
-
-def _is_emoji(char: str) -> bool:
-    return _within(char, _EMOJI) and char not in _ARROWS
-
-
-def _is_decoration(char: str) -> bool:
-    return _within(char, _DECORATION) and char not in _ARROWS
+def _marking(*ranges: tuple[tuple[int, int], ...]) -> dict[int, str]:
+    """A str.translate table that marks every character of `ranges`, arrows excepted, as removed. A table rather than
+    a test per character, so a long line costs a lookup per character and not a walk through the ranges."""
+    return {code: _REMOVED for group in ranges for low, high in group for code in range(low, high + 1)
+            if chr(code) not in _ARROWS}
 
 
 # -- the steps, in order -----------------------------------------------------------------------------------------
@@ -55,16 +50,20 @@ def _drop_invisible(text: str) -> str:
 
 
 _REMOVED = "\x00"  # control characters are gone by now, so this one can only mean "a symbol was taken out here"
-_REMOVED_RUN = re.compile(rf"\s*{_REMOVED}+(?=(\w)?)")
+# `(?<!\s)`: a match starts only where a run of spaces does. Without it the search retries from every space of a long
+# run and a line of them costs its length squared; the leftmost match is the same either way.
+_REMOVED_RUN = re.compile(rf"(?<!\s)\s*{_REMOVED}+(?=(\w)?)")
 
 
-def _remove(text: str, removable) -> str:
-    """Takes out every `removable` character with the space before it. A space is put back only when a word follows,
-    so `Pronto ✅.` is `Pronto.` and `*Feito ✅*` keeps its emphasis closed, while `Feito✅O` is still two words."""
-    marked = "".join(_REMOVED if removable(c) else c for c in text)
-    return _REMOVED_RUN.sub(lambda m: " " if m.group(1) else "", marked)
+def _remove(text: str, marking: dict[int, str]) -> str:
+    """Takes out every character `marking` marks, with the space before it. A space is put back only when a word
+    follows, so `Pronto ✅.` is `Pronto.` and `*Feito ✅*` keeps its emphasis closed, while `Feito✅O` is still two
+    words."""
+    return _REMOVED_RUN.sub(lambda m: " " if m.group(1) else "", text.translate(marking))
 
 
+_EMOJI_MARKING = _marking(_EMOJI, _TRAVELS_WITH_EMOJI)
+_DECORATION_MARKING = _marking(_DECORATION)
 # A text symbol followed by the emoji selector is drawn as an emoji (ℹ️ ‼️ ⁉️) and goes with it. ASCII is left out:
 # 1️⃣'s digit stays, and an arrow drawn so is still an arrow, which becomes a comma like any other.
 _DRAWN_AS_EMOJI = re.compile("[^\x00-\x7f]\ufe0f")
@@ -72,11 +71,11 @@ _DRAWN_AS_EMOJI = re.compile("[^\x00-\x7f]\ufe0f")
 
 def _drop_emoji(text: str) -> str:
     text = _DRAWN_AS_EMOJI.sub(lambda m: m.group() if m.group()[0] in _ARROWS else _REMOVED, text)
-    return _remove(text, lambda c: c == _REMOVED or _is_emoji(c) or _within(c, _TRAVELS_WITH_EMOJI))
+    return _remove(text, _EMOJI_MARKING)
 
 
 _ARROW = "(?:[" + re.escape("".join(sorted(_ARROWS))) + "]|-+>|=+>)"
-_ARROW_RUN = re.compile(rf"\s*{_ARROW}(?:\s*{_ARROW})*\s*")
+_ARROW_RUN = re.compile(rf"(?<!\s)\s*{_ARROW}(?:\s*{_ARROW})*\s*")  # (?<!\s): as for _REMOVED_RUN
 
 
 def _arrows_to_commas(text: str) -> str:
@@ -85,7 +84,7 @@ def _arrows_to_commas(text: str) -> str:
 
 
 def _drop_decoration(text: str) -> str:
-    return _remove(text, _is_decoration)
+    return _remove(text, _DECORATION_MARKING)
 
 
 _MARKDOWN = (

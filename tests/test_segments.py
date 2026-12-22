@@ -58,7 +58,7 @@ def test_pronunciations_and_emoji_together():
 
 
 @pytest.mark.parametrize("unit", ["Isto é uma frase curta. ", "o Dr. e a Sra. ", "palavra ", "**a ", "*a ", "_a ",
-                                  "__a ", "~~a "])
+                                  "__a ", "~~a ", "a" + " " * 50, "a" + " " * 99_998 + "b"])
 def test_one_line_of_100000_characters_is_prepared_in_under_a_second(unit):
     # It runs on the shortcut's thread: until it returns nothing sounds and no press can stop anything.
     line = (unit * (100_000 // len(unit) + 1))[:100_000]
