@@ -33,7 +33,7 @@ def test_pauses_after_each_kind_of_block():
 def test_sentence_boundaries():
     text = 'O Dr. Silva usa 1.7 GB. "Certo?" Sim! Veja a pág. 3 e o item b. depois'
     assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, text)], {})] == [
-        "O Dr. Silva usa 1.7 GB.", '"Certo?"', "Sim!", "Veja a pág. 3 e o item b. depois"]
+        "O Dr. Silva usa 1.7 gigabaites.", '"Certo?"', "Sim!", "Veja a pág. 3 e o item b. depois"]
 
 
 def test_a_word_longer_than_the_look_back_before_a_period_still_ends_the_sentence():

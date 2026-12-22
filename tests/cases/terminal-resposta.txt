@@ -30,7 +30,7 @@ def falar(texto):
 Mais em [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx).
 == spoken
 Como configurar o leitor >> heading
-Feito O leitor usa 1,7 GB de memória ram da placa e o comando npm run lan continua igual. >> sentence
+Feito O leitor usa 1,7 gigabaites de memória ram da placa e o comando npm run lan continua igual. >> sentence
 Faça três coisas: >> paragraph
 Abra o arquivo de configuração >> item
 Troque a velocidade: >> item

@@ -6,7 +6,7 @@
     return motor.create(texto, voice="pf_dora")</code></pre><table><thead><tr><th>Motor</th><th>Velocidade</th></tr></thead><tbody><tr><td>Processador</td><td>3x</td></tr><tr><td>Placa de vídeo</td><td>17x</td></tr></tbody></table><p>Mais em <a href="https://github.com/thewh1teagle/kokoro-onnx">kokoro-onnx</a>.</p>
 == spoken
 Como configurar o leitor >> heading
-Feito O leitor usa 1,7 GB de memória ram da placa e o comando npm run lan continua igual. >> sentence
+Feito O leitor usa 1,7 gigabaites de memória ram da placa e o comando npm run lan continua igual. >> sentence
 Faça três coisas: >> paragraph
 Abra o arquivo de configuração >> item
 Troque a velocidade: >> item

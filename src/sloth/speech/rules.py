@@ -1,4 +1,5 @@
-"""Cleans one piece of text: takes out what a listener should not hear, and leaves what is left as it was written.
+"""Cleans one piece of text: takes out what a listener should not hear, writes out in words the few written forms the
+voice would misread (a size after a number, a time like 15h30), and leaves the rest as it was written.
 
 `clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
 """
@@ -129,6 +130,41 @@ def _collapse_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
+# Both rules below run on collapsed text, so "one space" also covers the no-break space a browser copies, and both
+# start a number only where no letter, digit or decimal separator stands before it: a number begins there once.
+_NUMBER_START = r"(?<![\w.,])"
+
+# A size after a number: `2 GB` is not "dois gê bê". Spelled with "ai" on purpose: the voice's phonemizer says
+# "gigabytes" as "gigabítis" and "gigabaites" right.
+_SIZE = re.compile(rf"{_NUMBER_START}(\d+(?:[.,]\d+)*) ?(KB|kB|MB|GB|TB)(?!\w)")
+_SIZE_WORDS = {"KB": "quilobaite", "kB": "quilobaite", "MB": "megabaite", "GB": "gigabaite", "TB": "terabaite"}
+
+
+def _sizes_to_words(text: str) -> str:
+    return _SIZE.sub(lambda m: f"{m.group(1)} {_SIZE_WORDS[m.group(2)]}{'' if m.group(1) == '1' else 's'}", text)
+
+
+# A time as a whole token: `15h30` is not "quinze agá trinta". Minutes are two digits, 00 to 59, `min` optional.
+_TIME = re.compile(rf"{_NUMBER_START}(\d{{1,2}})h(?:([0-5]\d)(?:min)?)?(?!\w)")
+# The voice reads a digit before "hora" as masculine ("um hora", "dois horas"), so the feminine hours are written.
+_FEMININE_HOURS = {0: "zero hora", 1: "uma hora", 2: "duas horas", 21: "vinte e uma horas", 22: "vinte e duas horas"}
+
+
+def _time_in_words(match: re.Match) -> str:
+    hour = int(match.group(1))
+    if hour > 23:
+        return match.group()
+    said = _FEMININE_HOURS.get(hour, f"{hour} horas")
+    minutes = int(match.group(2) or 0)
+    if minutes:
+        said += f" e {minutes} {'minuto' if minutes == 1 else 'minutos'}"
+    return said
+
+
+def _times_to_words(text: str) -> str:
+    return _TIME.sub(_time_in_words, text)
+
+
 def _nothing_to_say(text: str) -> str:
     return text if any(c.isalnum() for c in text) else ""
 
@@ -143,6 +179,8 @@ _STEPS = (
     _addresses_to_hosts,
     _drop_symbol_runs,
     _collapse_whitespace,
+    _sizes_to_words,
+    _times_to_words,
     _nothing_to_say,
 )
 
