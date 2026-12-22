@@ -10,7 +10,7 @@ Foi feito para o uso de uma pessoa só e está aqui como está: pode não servir
 
 - Windows 11.
 - Uma placa de vídeo NVIDIA. Não existe modo para o processador. Foi testado numa máquina só: RTX 4050 com 6 GB.
-- Cerca de 2,3 GB para baixar e guardar: 1,9 GB de bibliotecas (a maior parte é da NVIDIA) e 354 MB da voz.
+- Cerca de 2,3 GB para baixar e guardar: cerca de 1,8 GB de bibliotecas (a maior parte é da NVIDIA) e 354 MB da voz.
 - Internet apenas durante a instalação. Não precisa de direitos de administrador.
 
 Enquanto está em uso, nada sai do computador. Só o instalador usa a rede.
@@ -26,6 +26,8 @@ irm https://raw.githubusercontent.com/osvaldo-mjr/sloth/main/install.ps1 | iex
 Ele confere se há uma placa NVIDIA, instala o `uv` se faltar, baixa as bibliotecas e a voz (conferindo cada arquivo), testa a voz na placa, liga o "Abrir com o Windows", cria o atalho **Sloth** no menu Iniciar e abre o programa. Se algum passo falhar, ele diz qual e como rodar de novo; rodar duas vezes não faz mal.
 
 O programa fica em `%LOCALAPPDATA%\Programs\Sloth`.
+
+Se você baixou o projeto e prefere rodar o arquivo, use `powershell -ExecutionPolicy Bypass -File .\install.ps1`. O Windows novo bloqueia arquivos `.ps1` por padrão; o `-ExecutionPolicy Bypass` libera só esta execução e não precisa de direitos de administrador.
 
 ## Usar
 
@@ -78,8 +80,10 @@ Na pasta do programa, no PowerShell:
 
 ```
 cd $env:LOCALAPPDATA\Programs\Sloth
-.\uninstall.ps1
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
+
+O Windows novo bloqueia arquivos `.ps1` por padrão; o `-ExecutionPolicy Bypass` libera só esta execução e não precisa de direitos de administrador.
 
 Ele fecha o Sloth, tira o "Abrir com o Windows", o atalho do menu Iniciar, a voz, as bibliotecas, as configurações, a última leitura e a pasta do programa. Não pergunta nada. O seu arquivo `pronuncias.txt` fica, e o final do texto diz onde está.
 

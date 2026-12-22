@@ -1,132 +1,148 @@
-﻿# Installs Sloth for the current user: checks for an NVIDIA card, makes sure uv is there, installs the
+# Installs Sloth for the current user: checks for an NVIDIA card, makes sure uv is there, installs the
 # libraries, downloads and checks the voice files, tries the voice once on the card, turns on "start with
 # Windows", makes the Start menu shortcut and starts the program. Windows PowerShell 5.1, no administrator
-# rights. Running it twice is harmless. Every message is in Portuguese because a person reads them.
+# rights. Running it twice is harmless.
+#
+# This file is pure ASCII on purpose: piped from the web, a byte order mark or an accent would be read
+# wrong by Windows PowerShell 5.1. Every message a person reads is Portuguese, written here as HTML
+# entities and turned into text by the helper T.
 #
 #   irm https://raw.githubusercontent.com/osvaldo-mjr/sloth/main/install.ps1 | iex
-#   .\install.ps1 [-Source <zip URL or local zip path>] [-NoStart]
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Source <zip URL or local zip path>] [-NoStart]
+#
+# The second form is for a copy on disk: a stock Windows blocks .ps1 files until the policy is bypassed
+# for that one run (no administrator rights needed). The first form is not a file, so it is not blocked.
+#
+# The whole body is one script block so that nothing (preferences, functions, variables) is left behind
+# in the person's window when this is piped into iex. Parameters are read from $args inside it.
 
-param(
-    [string]$Source = 'https://github.com/osvaldo-mjr/sloth/archive/refs/heads/main.zip',
-    [switch]$NoStart
-)
+& {
+    param(
+        [string]$Source = 'https://github.com/osvaldo-mjr/sloth/archive/refs/heads/main.zip',
+        [switch]$NoStart
+    )
 
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 
-function Say([string]$Text) { Write-Host $Text }
+    function T([string]$s) { [System.Net.WebUtility]::HtmlDecode($s) }
 
-function Stop-Install([string]$What, [string]$How) {
-    Write-Host ''
-    Write-Host "Não deu certo: $What" -ForegroundColor Red
-    if ($How) { Write-Host $How -ForegroundColor Yellow }
-    throw 'sloth-install-stopped'
-}
+    function Say([string]$Text) { Write-Host $Text }
 
-# A running Sloth is found by its command line, and only one that runs from this folder's own .venv:
-# the owner may run other Python tray programs, and those are never touched.
-function Stop-Sloth([string]$Root) {
-    $venv = Join-Path $Root '.venv'
-    $found = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object {
-        $_.CommandLine -and
-        $_.CommandLine.IndexOf('-m sloth', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-        $_.CommandLine.IndexOf($venv, [StringComparison]::OrdinalIgnoreCase) -ge 0
-    }
-    foreach ($p in $found) {
-        Say "Fechando o Sloth que estava aberto (processo $($p.ProcessId))."
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-    }
-    if ($found) { Start-Sleep -Seconds 1 }
-}
-
-# Somebody who has nothing yet runs this from the web: there is no pyproject.toml beside the script, so the
-# project's zip is fetched (or copied, when -Source is a local file) and put in its own folder first.
-function Get-ProjectFolder {
-    if ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'pyproject.toml'))) {
-        return $PSScriptRoot
+    function Stop-Install([string]$What, [string]$How) {
+        Write-Host ''
+        Write-Host ((T 'N&atilde;o deu certo: {0}') -f $What) -ForegroundColor Red
+        if ($How) { Write-Host $How -ForegroundColor Yellow }
+        throw 'sloth-install-stopped'
     }
 
-    $target = Join-Path $env:LOCALAPPDATA 'Programs\Sloth'
-    $work = Join-Path $env:TEMP ('sloth-install-' + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $work | Out-Null
-    try {
-        $zip = Join-Path $work 'sloth.zip'
-        if ($Source -match '^https?://') {
-            Say 'Baixando o projeto...'
-            try { Invoke-WebRequest -UseBasicParsing -Uri $Source -OutFile $zip }
-            catch { Stop-Install "não consegui baixar $Source ($($_.Exception.Message))" 'Veja a conexão com a internet e rode o comando de novo.' }
-        } elseif (Test-Path -LiteralPath $Source -PathType Leaf) {
-            Say "Usando o arquivo $Source."
-            Copy-Item -LiteralPath $Source -Destination $zip
-        } else {
-            Stop-Install "não encontrei $Source" 'Confira o endereço ou o caminho do arquivo e rode o comando de novo.'
+    # A running Sloth is found by its command line, and only one that runs from this folder's own .venv:
+    # the owner may run other Python tray programs, and those are never touched.
+    function Stop-Sloth([string]$Root) {
+        $venv = Join-Path $Root '.venv'
+        $found = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object {
+            $_.CommandLine -and
+            $_.CommandLine.IndexOf('-m sloth', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+            $_.CommandLine.IndexOf($venv, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        }
+        foreach ($p in $found) {
+            Say ((T 'Fechando o Sloth que estava aberto (processo {0}).') -f $p.ProcessId)
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        if ($found) { Start-Sleep -Seconds 1 }
+    }
+
+    # Somebody who has nothing yet runs this from the web: there is no pyproject.toml beside the script, so
+    # the project's zip is fetched (or copied, when -Source is a local file) and put in its own folder first.
+    function Get-ProjectFolder {
+        if ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'pyproject.toml'))) {
+            return $PSScriptRoot
         }
 
-        $unpacked = Join-Path $work 'unpacked'
-        try { Expand-Archive -LiteralPath $zip -DestinationPath $unpacked -Force }
-        catch { Stop-Install "o arquivo do projeto não abriu ($($_.Exception.Message))" 'Rode o comando de novo para baixar outra cópia.' }
-
-        $tops = @(Get-ChildItem -LiteralPath $unpacked)
-        if ($tops.Count -eq 1 -and $tops[0].PSIsContainer) { $content = $tops[0].FullName } else { $content = $unpacked }
-        if (-not (Test-Path -LiteralPath (Join-Path $content 'pyproject.toml'))) {
-            Stop-Install 'o arquivo do projeto não tem o que se esperava (falta o pyproject.toml)' 'Rode o comando de novo; se repetir, avise em github.com/osvaldo-mjr/sloth.'
-        }
-
-        New-Item -ItemType Directory -Path $target -Force | Out-Null
-        Stop-Sloth $target
-        Say "Colocando o projeto em $target."
-        Copy-Item -Path (Join-Path $content '*') -Destination $target -Recurse -Force
-    } finally {
-        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    return $target
-}
-
-function Install-Sloth {
-    # 1. The card comes first: without an NVIDIA adapter nothing is downloaded or created.
-    $nvidia = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' })
-    if ($nvidia.Count -eq 0) {
-        Write-Host 'Este leitor precisa de uma placa de vídeo NVIDIA' -ForegroundColor Red
-        return 1
-    }
-    Say "Placa de vídeo encontrada: $($nvidia[0].Name)."
-
-    $root = Get-ProjectFolder
-    Say "Pasta do projeto: $root"
-    Push-Location $root
-    try {
-        Stop-Sloth $root
-
-        # 2. uv, installed for this user with Astral's own script when it is missing.
-        if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-            Say 'Instalando o uv (o programa que instala as bibliotecas)...'
-            try { Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression | Out-Host }
-            catch { Stop-Install "não consegui instalar o uv ($($_.Exception.Message))" 'Veja a conexão com a internet e rode o comando de novo.' }
-            $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
-            if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-                Stop-Install 'o uv foi instalado mas não foi encontrado' 'Feche esta janela, abra outra e rode o comando de novo.'
+        $target = Join-Path $env:LOCALAPPDATA 'Programs\Sloth'
+        $work = Join-Path $env:TEMP ('sloth-install-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work | Out-Null
+        try {
+            $zip = Join-Path $work 'sloth.zip'
+            if ($Source -match '^https?://') {
+                Say (T 'Baixando o projeto...')
+                try { Invoke-WebRequest -UseBasicParsing -Uri $Source -OutFile $zip }
+                catch { Stop-Install ((T 'n&atilde;o consegui baixar {0} ({1})') -f $Source, $_.Exception.Message) (T 'Veja a conex&atilde;o com a internet e rode o comando de novo.') }
+            } elseif (Test-Path -LiteralPath $Source -PathType Leaf) {
+                Say ((T 'Usando o arquivo {0}.') -f $Source)
+                Copy-Item -LiteralPath $Source -Destination $zip
+            } else {
+                Stop-Install ((T 'n&atilde;o encontrei {0}') -f $Source) (T 'Confira o endere&ccedil;o ou o caminho do arquivo e rode o comando de novo.')
             }
-        }
 
-        # 3. The libraries: about 1.9 GB, most of it NVIDIA's.
-        Say 'Instalando as bibliotecas (cerca de 1,9 GB; pode demorar)...'
-        uv sync --frozen --no-dev | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Install 'a instalação das bibliotecas falhou' 'Rode o comando de novo; o que já foi baixado não se perde.'
-        }
+            $unpacked = Join-Path $work 'unpacked'
+            try { Expand-Archive -LiteralPath $zip -DestinationPath $unpacked -Force }
+            catch { Stop-Install ((T 'o arquivo do projeto n&atilde;o abriu ({0})') -f $_.Exception.Message) (T 'Rode o comando de novo para baixar outra c&oacute;pia.') }
 
-        # 4. The voice files, which the program downloads and checks itself.
-        Say 'Baixando e conferindo os arquivos da voz (cerca de 354 MB)...'
-        uv run --no-sync python -m sloth.models | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Install 'os arquivos da voz não foram baixados ou não passaram na conferência' 'Rode o comando de novo; o que já está certo não é baixado outra vez.'
-        }
+            $tops = @(Get-ChildItem -LiteralPath $unpacked)
+            if ($tops.Count -eq 1 -and $tops[0].PSIsContainer) { $content = $tops[0].FullName } else { $content = $unpacked }
+            if (-not (Test-Path -LiteralPath (Join-Path $content 'pyproject.toml'))) {
+                Stop-Install (T 'o arquivo do projeto n&atilde;o tem o que se esperava (falta o pyproject.toml)') (T 'Rode o comando de novo; se repetir, avise em github.com/osvaldo-mjr/sloth.')
+            }
 
-        # 5. The voice is loaded once on the card, so a card that cannot be used is found now and not later.
-        Say 'Testando a voz na placa de vídeo...'
-        $probe = Join-Path $env:TEMP 'sloth-probe.py'
-        $probeCode = @'
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Stop-Sloth $target
+            Say ((T 'Colocando o projeto em {0}.') -f $target)
+            Copy-Item -Path (Join-Path $content '*') -Destination $target -Recurse -Force
+        } finally {
+            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        return $target
+    }
+
+    function Install-Sloth {
+        # 1. The card comes first: without an NVIDIA adapter nothing is downloaded or created.
+        $nvidia = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' })
+        if ($nvidia.Count -eq 0) {
+            Write-Host (T 'Este leitor precisa de uma placa de v&iacute;deo NVIDIA') -ForegroundColor Red
+            return 1
+        }
+        Say ((T 'Placa de v&iacute;deo encontrada: {0}.') -f $nvidia[0].Name)
+
+        $pushed = $false
+        try {
+            $root = Get-ProjectFolder
+            Say ((T 'Pasta do projeto: {0}') -f $root)
+            Push-Location $root
+            $pushed = $true
+
+            Stop-Sloth $root
+
+            # 2. uv, installed for this user with Astral's own script when it is missing.
+            if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+                Say (T 'Instalando o uv (o programa que instala as bibliotecas)...')
+                try { Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression | Out-Host }
+                catch { Stop-Install ((T 'n&atilde;o consegui instalar o uv ({0})') -f $_.Exception.Message) (T 'Veja a conex&atilde;o com a internet e rode o comando de novo.') }
+                $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+                if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+                    Stop-Install (T 'o uv foi instalado mas n&atilde;o foi encontrado') (T 'Feche esta janela, abra outra e rode o comando de novo.')
+                }
+            }
+
+            # 3. The libraries: about 1.8 GB, most of it NVIDIA's.
+            Say (T 'Instalando as bibliotecas (cerca de 1,8 GB; pode demorar)...')
+            uv sync --frozen --no-dev | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Install (T 'a instala&ccedil;&atilde;o das bibliotecas falhou') (T 'Rode o comando de novo; o que j&aacute; foi baixado n&atilde;o se perde.')
+            }
+
+            # 4. The voice files, which the program downloads and checks itself.
+            Say (T 'Baixando e conferindo os arquivos da voz (cerca de 354 MB)...')
+            uv run --no-sync python -m sloth.models | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Install (T 'os arquivos da voz n&atilde;o foram baixados ou n&atilde;o passaram na confer&ecirc;ncia') (T 'Rode o comando de novo; o que j&aacute; est&aacute; certo n&atilde;o &eacute; baixado outra vez.')
+            }
+
+            # 5. The voice is loaded once on the card, so a card that cannot be used is found now and not later.
+            Say (T 'Testando a voz na placa de v&iacute;deo...')
+            $probe = Join-Path $env:TEMP 'sloth-probe.py'
+            $probeCode = @'
 import sys
 try:
     from sloth.paths import models_dir
@@ -139,58 +155,59 @@ except Exception as error:
     print('%s: %s' % (type(error).__name__, error))
     sys.exit(1)
 '@
-        Set-Content -LiteralPath $probe -Value $probeCode -Encoding ASCII
-        try {
-            uv run --no-sync python $probe | Out-Host
-            $probeExit = $LASTEXITCODE
+            Set-Content -LiteralPath $probe -Value $probeCode -Encoding ASCII
+            try {
+                uv run --no-sync python $probe | Out-Host
+                $probeExit = $LASTEXITCODE
+            } finally {
+                Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+            }
+            if ($probeExit -ne 0) {
+                Stop-Install (T 'N&atilde;o consegui usar a placa de v&iacute;deo') (T 'O erro est&aacute; na linha acima. Atualize o driver da NVIDIA e rode o comando de novo.')
+            }
+
+            # 6. Start with Windows, the Start menu shortcut, and the program itself.
+            Say (T 'Ligando "Abrir com o Windows"...')
+            uv run --no-sync python -c "from sloth.win.startup import set_enabled; set_enabled(True)" | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Install (T 'n&atilde;o consegui ligar "Abrir com o Windows"') (T 'Rode o comando de novo.')
+            }
+
+            $pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
+            if (-not (Test-Path -LiteralPath $pythonw)) {
+                Stop-Install ((T 'n&atilde;o encontrei {0}') -f $pythonw) (T 'Rode o comando de novo.')
+            }
+            $shortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk'
+            Say (T 'Criando o atalho "Sloth" no menu Iniciar...')
+            $shell = New-Object -ComObject WScript.Shell
+            $link = $shell.CreateShortcut($shortcutPath)
+            $link.TargetPath = $pythonw
+            $link.Arguments = '-m sloth'
+            $link.WorkingDirectory = $root
+            $link.Description = T 'Sloth: l&ecirc; em voz alta o texto selecionado'
+            $link.Save()
+
+            if ($NoStart) {
+                Say (T 'Pronto. O Sloth n&atilde;o foi aberto agora (-NoStart); abra pelo atalho "Sloth" no menu Iniciar.')
+            } else {
+                Say (T 'Abrindo o Sloth...')
+                Start-Process -FilePath $pythonw -ArgumentList '-m', 'sloth' -WorkingDirectory $root
+                Say (T 'Pronto. O Sloth est&aacute; na bandeja, perto do rel&oacute;gio. Selecione um texto e aperte Ctrl+Shift+Espa&ccedil;o.')
+            }
+            return 0
+        } catch {
+            if ($_.Exception.Message -ne 'sloth-install-stopped') {
+                Write-Host ''
+                Write-Host ((T 'N&atilde;o deu certo: {0}') -f $_.Exception.Message) -ForegroundColor Red
+                Write-Host (T 'Rode o comando de novo.') -ForegroundColor Yellow
+            }
+            return 1
         } finally {
-            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+            if ($pushed) { Pop-Location }
         }
-        if ($probeExit -ne 0) {
-            Stop-Install 'Não consegui usar a placa de vídeo' 'O erro está na linha acima. Atualize o driver da NVIDIA e rode o comando de novo.'
-        }
-
-        # 6. Start with Windows, the Start menu shortcut, and the program itself.
-        Say 'Ligando "Abrir com o Windows"...'
-        uv run --no-sync python -c "from sloth.win.startup import set_enabled; set_enabled(True)" | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Install 'não consegui ligar "Abrir com o Windows"' 'Rode o comando de novo.'
-        }
-
-        $pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
-        if (-not (Test-Path -LiteralPath $pythonw)) {
-            Stop-Install "não encontrei $pythonw" 'Rode o comando de novo.'
-        }
-        $shortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk'
-        Say 'Criando o atalho "Sloth" no menu Iniciar...'
-        $shell = New-Object -ComObject WScript.Shell
-        $link = $shell.CreateShortcut($shortcutPath)
-        $link.TargetPath = $pythonw
-        $link.Arguments = '-m sloth'
-        $link.WorkingDirectory = $root
-        $link.Description = 'Sloth: lê em voz alta o texto selecionado'
-        $link.Save()
-
-        if ($NoStart) {
-            Say 'Pronto. O Sloth não foi aberto agora (-NoStart); abra pelo atalho "Sloth" no menu Iniciar.'
-        } else {
-            Say 'Abrindo o Sloth...'
-            Start-Process -FilePath $pythonw -ArgumentList '-m', 'sloth' -WorkingDirectory $root
-            Say 'Pronto. O Sloth está na bandeja, perto do relógio. Selecione um texto e aperte Ctrl+Shift+Espaço.'
-        }
-        return 0
-    } catch {
-        if ($_.Exception.Message -ne 'sloth-install-stopped') {
-            Write-Host ''
-            Write-Host "Não deu certo: $($_.Exception.Message)" -ForegroundColor Red
-            Write-Host 'Rode o comando de novo.' -ForegroundColor Yellow
-        }
-        return 1
-    } finally {
-        Pop-Location
     }
-}
 
-$sloth_exit = @(Install-Sloth)[-1]
-# Run from the web, this text is evaluated inside the person's own window, and "exit" would close it.
-if ($PSScriptRoot -and $sloth_exit -ne 0) { exit $sloth_exit }
+    $code = @(Install-Sloth)[-1]
+    # Piped into iex this runs inside the person's own window, and "exit" would close it.
+    if ($PSScriptRoot -and $code -ne 0) { exit $code }
+} @args
