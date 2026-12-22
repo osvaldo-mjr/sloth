@@ -1,0 +1,50 @@
+from sloth.blocks import Block, Kind
+from sloth.speech import prepare
+from sloth.speech.segments import Pause, Segment, segments_from_blocks
+
+B = Block
+K = Kind
+S = Segment
+P = Pause
+
+
+def test_lines_and_sentences_inside_a_paragraph():
+    blocks = [B(K.PARAGRAPH, "Pronto. Agora abra o arquivo\nTroque a velocidade")]
+    assert segments_from_blocks(blocks, {}) == [S("Pronto.", P.SENTENCE), S("Agora abra o arquivo", P.LINE), S("Troque a velocidade", P.END)]
+
+
+def test_pauses_after_each_kind_of_block():
+    blocks = [B(K.HEADING, "Título", level=2), B(K.PARAGRAPH, "Faça três coisas:"), B(K.ITEM, "Abra"), B(K.ITEM, "Salve"),
+              B(K.ITEM, "Feche", number=1), B(K.CODE, "x = 1"), B(K.ROW, cells=("Motor", "", "Velocidade")),
+              B(K.ROW, cells=("Placa", "17x")), B(K.PARAGRAPH, "Fim.")]
+    assert segments_from_blocks(blocks, {}) == [
+        S("Título", P.HEADING), S("Faça três coisas:", P.PARAGRAPH), S("Abra", P.ITEM), S("Salve", P.ITEM),
+        S("1. Feche", P.PARAGRAPH), S("trecho de código", P.PARAGRAPH), S("Motor", P.CELL), S("Velocidade", P.LINE),
+        S("Placa", P.CELL), S("17x", P.PARAGRAPH), S("Fim.", P.END)]
+
+
+def test_sentence_boundaries():
+    text = 'O Dr. Silva usa 1.7 GB. "Certo?" Sim! Veja a pág. 3 e o item b. depois'
+    assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, text)], {})] == [
+        "O Dr. Silva usa 1.7 GB.", '"Certo?"', "Sim!", "Veja a pág. 3 e o item b. depois"]
+
+
+def test_long_sentence_is_cut_at_a_comma_with_a_clause_pause():
+    text = ", ".join(["uma parte da frase bem comprida"] * 12)  # 394 characters; the comma stays with the piece on its left
+    out = segments_from_blocks([B(K.PARAGRAPH, text)], {})
+    assert all(len(s.text) <= 240 for s in out) and [s.pause for s in out] == [P.CLAUSE, P.END]
+    assert " ".join(s.text for s in out) == text
+
+
+def test_what_cleans_to_nothing_is_not_spoken():
+    assert segments_from_blocks([B(K.PARAGRAPH, "✅ 🎉"), B(K.ITEM, "---"), B(K.ROW, cells=("", "✅"))], {}) == []
+
+
+def test_pronunciations_and_emoji_together():
+    assert segments_from_blocks([B(K.PARAGRAPH, "Feito ✅ memória RAM")], {"RAM": "ram"}) == [S("Feito memória ram", P.END)]
+
+
+def test_prepare_prefers_html_and_falls_back_to_text():
+    assert prepare("<ul><li>a</li><li>b</li></ul>", "a\nb", {}) == [S("a", P.ITEM), S("b", P.END)]
+    assert prepare("<style>x{}</style>", "só texto", {}) == [S("só texto", P.END)]
+    assert prepare(None, "", {}) == []
