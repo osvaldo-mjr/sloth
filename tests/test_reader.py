@@ -1,12 +1,13 @@
 """Reader against a fake engine, a fake player and a fake timer: order, stop, replacement, look-ahead, idle unload, errors, voice."""
 
+import logging
 import threading
 import time
 
 import numpy as np
 
 from sloth.speech.segments import Pause, Segment
-from sloth.voice.engine import GpuUnavailable
+from sloth.voice.engine import GpuUnavailable, NothingToSay
 from sloth.voice.reader import Reader
 
 PAUSES = {Pause.CLAUSE: 120, Pause.SENTENCE: 250, Pause.LINE: 350, Pause.ITEM: 350, Pause.CELL: 200,
@@ -331,6 +332,29 @@ def test_error_ends_the_reading_and_reaches_on_error():
     reader.start([S("b", Pause.END)], 1.3)
     assert wait_for(lambda: engine.spoken == ["b"] and not reader.reading)
     assert len(errors) == 1
+    reader.shutdown()
+
+
+def test_a_segment_the_voice_cannot_pronounce_is_skipped_and_logged_without_its_text(caplog):
+    secret = "seg" + "redo"
+    errors = []
+    engine = FakeEngine()
+    speak = engine.speak
+
+    def refusing(text, speed):
+        if text == secret:
+            raise NothingToSay("a segment of 7 characters produced no phonemes")
+        return speak(text, speed)
+
+    engine.speak = refusing
+    reader, engine, player = make(engine, errors=errors)
+    with caplog.at_level(logging.WARNING, logger="sloth.voice.reader"):
+        reader.start([S("a", Pause.SENTENCE), S(secret, Pause.PARAGRAPH), S("b", Pause.END)], 1.3)
+        assert wait_for(lambda: not reader.reading)
+    assert engine.spoken == ["a", "b"] and errors == []
+    # its pause still sounds, so what follows does not run into what came before
+    assert player.calls == [("play", 240), ("silence", 250), ("play", 0), ("silence", 600), ("play", 240), ("silence", 0)]
+    assert "skipped" in caplog.text and secret not in caplog.text
     reader.shutdown()
 
 

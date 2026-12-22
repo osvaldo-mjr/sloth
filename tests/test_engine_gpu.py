@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sloth.voice.engine import SAMPLE_RATE, KokoroEngine, ModelMissing
+from sloth.voice.engine import SAMPLE_RATE, KokoroEngine, ModelMissing, NothingToSay
 
 pytestmark = pytest.mark.gpu
 
@@ -42,6 +42,11 @@ def test_unload_then_speak_works_again(engine):
     assert not engine.loaded
     assert len(engine.speak("Olá, tudo bem?", 1.3)) > 0
     assert engine.loaded
+
+
+def test_a_segment_with_nothing_to_pronounce_raises_nothing_to_say(engine):
+    with pytest.raises(NothingToSay):
+        engine.speak("-", 1.3)  # found by probing the real voice on 2026-12-22
 
 
 def test_missing_model_raises_model_missing(tmp_path):

@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 from typing import Any, Callable, Mapping, Sequence
 
+import numpy as np
+
 from sloth.speech.segments import Pause, Segment
+from sloth.voice.engine import NothingToSay
 
 AHEAD = 6
 _POLL = 0.05
+_NO_SOUND = np.zeros(0, dtype=np.float32)
+_log = logging.getLogger(__name__)
 
 
 def _daemon_timer(seconds: float, fn: Callable[[], None]) -> threading.Timer:
@@ -229,7 +235,13 @@ class Reader:
                 with self._engine_lock:
                     if reading.cancel.is_set() or halt.is_set():
                         return
-                    samples = self._engine.speak(segment.text, speed)
+                    try:
+                        samples = self._engine.speak(segment.text, speed)
+                    except NothingToSay:
+                        # One unpronounceable segment loses itself, not the reading; its pause still sounds.
+                        _log.warning("a segment of %d characters had nothing the voice could say; skipped",
+                                     len(segment.text))
+                        samples = _NO_SOUND
                 if not put((segment, samples)):
                     return
             put(None)
