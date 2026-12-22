@@ -67,34 +67,57 @@ class FakeKeyboard:
 COPY = [(VK_CONTROL, True), (VK_C, True), (VK_C, False), (VK_CONTROL, False)]
 
 
+MODIFIERS = (0xA2, 0xA3, 0xA0, 0xA1, 0xA4, 0xA5, 0x5B, 0x5C)  # Ctrl, Shift, Alt and Win, left and right
+NEVER = float("inf")
+
+
 def test_send_copy_with_nothing_held_sends_ctrl_c_at_once(monkeypatch):
     keyboard = FakeKeyboard(monkeypatch, {})
-    keys.send_copy()
+    assert keys.send_copy() is True
     assert keyboard.sent == COPY
     assert keyboard.now == 0.0
 
 
 def test_send_copy_waits_for_the_shortcut_to_be_released(monkeypatch):
     keyboard = FakeKeyboard(monkeypatch, {VK_LCONTROL: 0.12, VK_LSHIFT: 0.2, VK_SPACE: 0.05})
-    keys.send_copy(wait_release=0.6)
+    assert keys.send_copy(wait_release=0.6) is True
     assert keyboard.sent == COPY  # released in time: no key-ups of its own
     assert abs(keyboard.now - 0.2) < 1e-6
 
 
-def test_send_copy_releases_what_is_still_held_after_the_wait(monkeypatch):
-    never = float("inf")
-    keyboard = FakeKeyboard(monkeypatch, {VK_RCONTROL: never, VK_LSHIFT: never, VK_SPACE: never, VK_RMENU: 0.1})
-    keys.send_copy(wait_release=0.6)
+def test_by_default_it_waits_a_second_and_a_half(monkeypatch):
+    keyboard = FakeKeyboard(monkeypatch, {VK_LSHIFT: 1.4})
+    assert keys.send_copy() is True and keyboard.sent == COPY
+    assert abs(keyboard.now - 1.4) < 1e-6
+
+
+def test_a_key_still_held_after_the_wait_means_nothing_is_sent(monkeypatch):
+    # A key-up injected for a key the person still holds makes Windows treat it as up, and the keyboard's own repeat
+    # of Space then types spaces over the selection.
+    keyboard = FakeKeyboard(monkeypatch, {VK_RCONTROL: NEVER, VK_LSHIFT: NEVER, VK_SPACE: NEVER, VK_RMENU: 0.1})
+    assert keys.send_copy(wait_release=0.6) is False
+    assert keyboard.sent == []
     assert abs(keyboard.now - 0.6) < 1e-6
-    released = keyboard.sent[:-4]
-    assert sorted(released) == sorted([(VK_RCONTROL, False), (VK_LSHIFT, False), (VK_SPACE, False)])
-    assert keyboard.sent[-4:] == COPY  # and the held keys are not pressed back down afterwards
 
 
-def test_send_copy_releases_a_held_win_key(monkeypatch):
-    keyboard = FakeKeyboard(monkeypatch, {VK_LWIN: float("inf")})
-    keys.send_copy(wait_release=0.0)
-    assert keyboard.sent == [(VK_LWIN, False)] + COPY
+@pytest.mark.parametrize("vk", MODIFIERS)
+def test_every_modifier_on_either_side_is_waited_for(monkeypatch, vk):
+    keyboard = FakeKeyboard(monkeypatch, {vk: NEVER})
+    assert keys.send_copy(wait_release=0.0) is False and keyboard.sent == []
+
+
+def test_the_keys_waited_for_are_the_shortcuts_own(monkeypatch):
+    held = keys.held_keys("ctrl+alt+f9")
+    keyboard = FakeKeyboard(monkeypatch, {VK_SPACE: NEVER, VK_F9: 0.3})
+    assert keys.send_copy(wait_release=1.0, held=held) is True  # Space is not this shortcut's key: not waited for
+    assert abs(keyboard.now - 0.3) < 1e-6 and keyboard.sent == COPY
+
+
+def test_held_keys_are_every_modifier_and_the_shortcuts_key():
+    assert keys.held_keys("ctrl+alt+f9") == MODIFIERS + (VK_F9,)
+    assert keys.held_keys("ctrl+shift+space") == MODIFIERS + (VK_SPACE,)
+    with pytest.raises(ValueError):
+        keys.held_keys("ctrl+banana")
 
 
 def test_input_records_have_the_size_windows_expects():
@@ -120,9 +143,9 @@ def test_send_copy_sends_ctrl_c_unless_told_otherwise(monkeypatch):
 
 
 def test_send_copy_can_send_ctrl_insert(monkeypatch):
-    keyboard = FakeKeyboard(monkeypatch, {VK_LSHIFT: float("inf")})
-    keys.send_copy(wait_release=0.0, chord="ctrl+insert")
-    assert keyboard.sent == [(VK_LSHIFT, False)] + INSERT  # Shift+Insert would be paste: it is released first
+    keyboard = FakeKeyboard(monkeypatch, {VK_LSHIFT: 0.1})  # Shift+Insert would be paste: it is waited for
+    assert keys.send_copy(wait_release=0.5, chord="ctrl+insert") is True
+    assert keyboard.sent == INSERT
 
 
 def test_send_copy_refuses_another_chord(monkeypatch):
@@ -164,9 +187,9 @@ def test_a_cut_after_c_went_up_releases_ctrl(monkeypatch):
 
 
 def test_a_cut_before_anything_went_down_sends_nothing_more(monkeypatch):
-    insert = FakeInsert(monkeypatch, cut=1)
+    insert = FakeInsert(monkeypatch, cut=0)
     with pytest.raises(OSError):
-        keys._send_input([(VK_LSHIFT, False)] + COPY)
+        keys._send_input(COPY)
     assert len(insert.calls) == 1
 
 

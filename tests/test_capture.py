@@ -344,6 +344,28 @@ def test_a_watch_that_cannot_be_started_is_logged_and_forgotten(caplog):
     assert capture_module._LateCopy._pending is None
 
 
+def test_a_copy_that_was_not_sent_returns_none_and_arms_nothing():
+    # send_copy says False when the shortcut was still held: nothing reached the window, so nothing can land.
+    clipboard = FakeClipboard(BEFORE)
+    clock, spawned = FakeTime(), []
+    assert capture(clipboard, lambda: False, clock, spawn=spawned.append) is None
+    assert clipboard.restored == [] and clipboard.reads == [] and clipboard.formats == BEFORE
+    assert spawned == [] and capture_module._LateCopy._pending is None
+    assert clock.now == 0.0  # and it does not wait for a copy it knows is not coming
+
+
+def test_a_copy_not_sent_still_hands_on_an_earlier_press_watch():
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    assert capture(clipboard, lambda: None, spawn=pending.append) is None  # press 1: its copy is still in flight
+    assert capture(clipboard, lambda: False, spawn=pending.append) is None  # press 2: held too long, sent nothing
+    assert len(pending) == 2
+    clipboard.copy(None, "primeira")  # press 1's slow copy lands only now
+    pending[0]()
+    pending[1]()
+    assert clipboard.restored == [BEFORE] and clipboard.formats == BEFORE
+
+
 def test_send_copy_that_fails_returns_none_and_touches_nothing():
     clipboard = FakeClipboard(BEFORE)
 

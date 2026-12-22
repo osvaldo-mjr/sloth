@@ -4,7 +4,7 @@ import ctypes
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 
 _log = logging.getLogger(__name__)
@@ -26,8 +26,8 @@ _KEYS = {
     "space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "backspace": 0x08, "insert": 0x2D, "delete": 0x2E,
     "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
 }
-# The keys of the shortcut that may still be held when the copy is sent: every modifier on both sides, and Space.
-_WATCHED = (VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_SPACE)
+# Every modifier on both sides: any of them still down would turn the copy chord into another command.
+_MODIFIER_KEYS = (VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN)
 # Insert is the dedicated key only with the extended flag; without it Windows reads the keypad's 0.
 _EXTENDED = {VK_RCONTROL, VK_RMENU, VK_LWIN, VK_RWIN, VK_INSERT}
 # The chords that copy. Ctrl+Insert is there to be tried at real windows: in a terminal, Ctrl+C with nothing selected
@@ -150,22 +150,34 @@ def _send_input(events: list[tuple[int, bool]]) -> None:
 _sleep = time.sleep
 
 
-def send_copy(wait_release: float = 0.6, *, chord: str = "ctrl+c") -> None:
-    """Waits for Ctrl, Shift, Alt, Win and Space to be up, then sends the copy chord to the foreground window.
+def held_keys(combo: str) -> tuple[int, ...]:
+    """The keys that must be up before the copy is sent for the shortcut `combo`: every modifier on both sides, and
+    the shortcut's own key. ValueError when `combo` is not a shortcut parse_combo accepts."""
+    _, key = parse_combo(combo)
+    return _MODIFIER_KEYS + (key,)
+
+
+_DEFAULT_HELD = _MODIFIER_KEYS + (VK_SPACE,)  # held_keys("ctrl+shift+space"), the default shortcut
+
+
+def send_copy(wait_release: float = 1.5, *, chord: str = "ctrl+c", held: Sequence[int] = _DEFAULT_HELD) -> bool:
+    """Waits for every key in `held` to be up, then sends the copy chord to the foreground window: True.
 
     A shortcut's own keys still held would turn Ctrl+C into Ctrl+Shift+C, which is another command in many programs.
-    Whatever is still down after wait_release is released by a key-up first and not pressed again afterwards.
-    `chord` is "ctrl+c" or "ctrl+insert".
+    A key still down after `wait_release` seconds means nothing is sent at all: False. A key-up is never injected for
+    a key the person holds, because Windows would then take it as up, and the keyboard's own repeat of the shortcut's
+    key would reach the window as a plain key, typing over the selection. `chord` is "ctrl+c" or "ctrl+insert".
     """
     if chord not in _CHORDS:
         raise ValueError(f"unknown copy chord {chord!r}: it is one of {', '.join(_CHORDS)}")
     steps = round(wait_release / _RELEASE_STEP)
     for step in range(steps + 1):
-        held = [vk for vk in _WATCHED if _key_is_down(vk)]
-        if not held or step == steps:
-            break
-        _sleep(_RELEASE_STEP)
-    _send_input([(vk, False) for vk in held] + _CHORDS[chord])
+        if not any(_key_is_down(vk) for vk in held):
+            _send_input(_CHORDS[chord])
+            return True
+        if step < steps:
+            _sleep(_RELEASE_STEP)
+    return False
 
 
 class HotkeyListener:

@@ -27,6 +27,7 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
     """The selection in the foreground window, or None when nothing was selected or the clipboard could not be used.
 
     What was on the clipboard before is put back whenever the copy happened, and is never touched when it did not.
+    A `send_copy` that returns False sent nothing (the shortcut was still held): then nothing is waited for or watched.
     `sleep` is also the clock of the wait: the time slept is counted, the system clock is not read. A copy that lands
     after the wait is never read, and for `grace` seconds more a watch handed to `spawn`, on `watch_sleep`, puts the
     clipboard back under it. A capture that reads while an earlier press's copy is still in flight watches as well.
@@ -47,14 +48,18 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
         saved = clipboard.snapshot()
         before = clipboard.sequence_number()
     except ClipboardBusy:
-        if in_flight:  # this capture gives up, so the earlier press's watch is handed on rather than dropped
-            _LateCopy.watch(clipboard, in_flight.saved, in_flight.before, in_flight.copies, grace, spawn, watch_sleep,
-                            ClipboardBusy)
+        _hand_on(in_flight, clipboard, grace, spawn, watch_sleep, ClipboardBusy)
         return None
     try:
-        send_copy()
+        sent = send_copy()
     except OSError:
         _log.warning("the copy could not be sent", exc_info=True)  # a part of it may still have arrived: look anyway
+        sent = None
+    if sent is False:
+        # The shortcut was still held, so no key reached the window: no copy of this press can land. (A send_copy that
+        # returns None, as older ones did, counts as sent.)
+        _hand_on(in_flight, clipboard, grace, spawn, watch_sleep, ClipboardBusy)
+        return None
     copies = 1 + (in_flight.copies if in_flight else 0)
     if not _changed(clipboard, before, wait, sleep):
         # A slow window (a large selection in Word or Excel, a remote desktop, a busy Electron app) may still copy
@@ -70,14 +75,22 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
     finally:
         _restore(clipboard, saved, ClipboardBusy)
         if copies > 1:
-            # Two copies were in flight and one has landed: the other one, likely this press's own from a window
-            # that was slow once already, is still to come. Only then is a reading followed by a watch; after an
-            # ordinary one it would undo the person's next copy of their own.
+            # Two copies were in flight and one has landed. The other, likely this press's own from a window that was
+            # slow once already, may land later or never. The watch waits `grace` seconds for it either way, and when
+            # it never comes that is what the watch costs: a copy the person makes in that time is put back under
+            # them. Only here is a reading followed by a watch; after an ordinary one it would undo the person's next
+            # copy of their own.
             _LateCopy.watch(clipboard, saved, clipboard.sequence_number(), copies - 1, grace, spawn, watch_sleep,
                             ClipboardBusy)
     if not text or not text.strip():
         return None
     return Captured(html=html, text=text)
+
+
+def _hand_on(in_flight: "_LateCopy | None", clipboard, grace: float, spawn, watch_sleep, busy: type[Exception]) -> None:
+    """A capture that gives up before copying hands an earlier press's watch on rather than dropping it."""
+    if in_flight:
+        _LateCopy.watch(clipboard, in_flight.saved, in_flight.before, in_flight.copies, grace, spawn, watch_sleep, busy)
 
 
 def _changed(clipboard, before: int, wait: float, sleep) -> bool:
@@ -101,7 +114,9 @@ def _restore(clipboard, saved: list[tuple[int, bytes]], busy: type[Exception]) -
     _log.warning("the clipboard stayed busy: what was on it before the copy could not be put back")
 
 
-_watch_lock = threading.Lock()  # held while a watch decides and restores, and while a new capture cancels it
+# Held while a watch looks and puts back, while a capture settles the pending watch (cancels it and puts back what of
+# it already landed), and while a watch is armed or forgotten.
+_watch_lock = threading.Lock()
 
 
 class _LateCopy:
