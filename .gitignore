@@ -1,0 +1,15 @@
+# The owner's plan pages and the proof's scratch scripts: read on this machine, not part of the project.
+plano/
+# Working agreement for coding assistants on this machine.
+CLAUDE.md
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+
+# What the tools write: listening pages, measurements, audio.
+out/

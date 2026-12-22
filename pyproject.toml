@@ -1,0 +1,38 @@
+[project]
+name = "sloth"
+version = "0.1.0"
+description = "Reads the selected text aloud in Portuguese, with a neural voice on the video card."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # The combination measured on 2026-12-22 (docs/superpowers/specs): change one only with a new measurement.
+    "kokoro-onnx==0.6.1",
+    "onnxruntime-gpu[cuda,cudnn]==1.32.0",
+    "sounddevice>=0.5",
+    "pystray>=0.19",
+    "pillow>=10",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sloth"]
+
+[tool.uv]
+# kokoro-onnx asks for the processor build of onnxruntime, which installs into the same folder as the
+# video-card build and would replace it. This keeps it out.
+override-dependencies = ["onnxruntime ; sys_platform == 'never'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gpu: needs the NVIDIA card and the model files",
+    "desktop: touches the real clipboard or keyboard of the signed-in desktop",
+]
+addopts = "-m 'not gpu and not desktop'"
