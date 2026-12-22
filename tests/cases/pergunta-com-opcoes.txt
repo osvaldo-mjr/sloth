@@ -1,0 +1,14 @@
+# The shape an assistant's chat panel copies a question in: a numbered item whose paragraph keeps its newlines
+# (white-space: pre-wrap), the question and each option on a line of their own, then a paragraph after the list.
+# Made up, in the shape of the owner's real copies. Each option is said on its own, with a line's pause.
+== html
+<ol><li><p style="margin: 0px; white-space: pre-wrap;">Qual atalho tu preferes para o leitor?
+a) Ctrl+Shift+Espaço
+b) Ctrl+Shift+A
+c) outro, que eu escolho depois</p></li></ol><p>Responde só com a letra.</p>
+== spoken
+1. Qual atalho tu preferes para o leitor? >> line
+a) Ctrl+Shift+Espaço >> line
+b) Ctrl+Shift+A >> line
+c) outro, que eu escolho depois >> paragraph
+Responde só com a letra. >> end

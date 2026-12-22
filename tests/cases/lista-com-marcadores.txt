@@ -1,0 +1,16 @@
+# A sentence that introduces a bullet list with a colon, then the list, then a closing line. The breath after the
+# colon is an item's, and the items carry a card maker's name and a size the voice used to spell.
+== text
+Para instalar o programa, tu precisas de três coisas:
+
+- um computador com Windows 11
+- uma placa de vídeo NVIDIA
+- cerca de 2 GB livres no disco
+
+Depois disso é só rodar o instalador.
+== spoken
+Para instalar o programa, tu precisas de três coisas: >> item
+um computador com Windows 11 >> item
+uma placa de vídeo envídia >> item
+cerca de 2 gigabaites livres no disco >> paragraph
+Depois disso é só rodar o instalador. >> end
