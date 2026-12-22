@@ -5,6 +5,7 @@ import logging
 
 import pytest
 
+from sloth import capture as capture_module
 from sloth.capture import Captured, capture_selection
 from sloth.win import clipboard as real_clipboard
 from sloth.win.clipboard import ClipboardBusy, ClipboardRefused
@@ -103,6 +104,13 @@ def capture(clipboard, send, clock=None, **options):
 
 
 BEFORE = [(CF_UNICODETEXT, "o que eu tinha copiado\0".encode("utf-16-le")), (CF_TEXT, b"o que eu tinha copiado\0")]
+
+
+@pytest.fixture(autouse=True)
+def no_watch_left_from_another_test():
+    capture_module._LateCopy._pending = None
+    yield
+    capture_module._LateCopy._pending = None
 
 
 def test_selection_with_html_and_text_is_returned_and_clipboard_put_back():
@@ -252,6 +260,88 @@ def test_a_new_capture_cancels_the_watch_of_the_last_one():
     assert clipboard.restored == [BEFORE]
     pending[0]()  # the first watch runs late: the sequence number has moved, but it was cancelled
     assert clipboard.restored == [BEFORE]
+
+
+def test_a_late_copy_that_landed_between_two_polls_is_put_back_before_the_next_capture():
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    assert capture(clipboard, lambda: None, spawn=pending.append) is None
+    clipboard.copy(None, "primeira")  # press 1's slow copy lands; its watch has not looked yet
+    result = capture(clipboard, lambda: clipboard.copy(None, "segunda"), spawn=pending.append)
+    assert result == Captured(None, "segunda")
+    assert clipboard.restored == [BEFORE, BEFORE]  # the watch's snapshot first, then press 2's, which is the same
+    assert clipboard.formats == BEFORE
+    assert len(pending) == 1  # nothing is still in flight, so press 2 arms nothing
+    pending[0]()
+    assert clipboard.restored == [BEFORE, BEFORE]
+
+
+def test_a_capture_that_finds_the_clipboard_busy_hands_the_pending_watch_on():
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    assert capture(clipboard, lambda: None, spawn=pending.append) is None
+    clipboard.busy = {"snapshot"}
+    sent = []
+    assert capture(clipboard, lambda: sent.append("copy"), spawn=pending.append) is None
+    assert sent == []
+    assert len(pending) == 2  # the first watch was not given up: a new one carries its snapshot on
+    clipboard.copy(None, "primeira")  # press 1's slow copy lands only now
+    pending[0]()  # the cancelled one does nothing
+    assert clipboard.restored == []
+    pending[1]()
+    assert clipboard.restored == [BEFORE]
+    assert clipboard.formats == BEFORE
+
+
+def test_a_capture_that_read_while_a_copy_was_in_flight_watches_for_its_own_late_copy():
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    assert capture(clipboard, lambda: None, spawn=pending.append) is None
+    clock = FakeTime()
+    send = lambda: clock.at.append((0.1, lambda: clipboard.copy(None, "primeira")))  # press 1's copy, in press 2's wait
+    assert capture(clipboard, send, clock, spawn=pending.append) == Captured(None, "primeira")
+    assert clipboard.restored == [BEFORE]
+    assert len(pending) == 2
+    clipboard.copy(None, "segunda")  # and then press 2's own slow copy
+    pending[1]()
+    assert clipboard.restored == [BEFORE, BEFORE]
+    assert clipboard.formats == BEFORE
+    assert clipboard.reads == ["html", "text"]  # only press 2 read; no watch ever does
+
+
+def test_two_copies_in_flight_are_both_put_back():
+    clipboard = FakeClipboard(BEFORE)
+    pending = []
+    watch_clock = FakeTime()
+    assert capture(clipboard, lambda: None, spawn=pending.append) is None
+    assert capture(clipboard, lambda: None, spawn=pending.append, watch_sleep=watch_clock.sleep) is None
+    assert len(pending) == 2
+    watch_clock.at += [(0.1, lambda: clipboard.copy(None, "primeira")), (0.3, lambda: clipboard.copy(None, "segunda"))]
+    pending[1]()
+    assert clipboard.restored == [BEFORE, BEFORE]
+    assert clipboard.formats == BEFORE
+    assert clipboard.reads == []
+
+
+def test_an_ordinary_capture_arms_no_watch():
+    # A watch after every reading would undo the person's next copy of their own for a second.
+    clipboard = FakeClipboard(BEFORE)
+    spawned = []
+    assert capture(clipboard, lambda: clipboard.copy(None, "Olá"), spawn=spawned.append) == Captured(None, "Olá")
+    assert spawned == []
+    assert capture_module._LateCopy._pending is None
+
+
+def test_a_watch_that_cannot_be_started_is_logged_and_forgotten(caplog):
+    clipboard = FakeClipboard(BEFORE)
+
+    def broken(work) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with caplog.at_level(logging.WARNING, logger="sloth.capture"):
+        assert capture(clipboard, lambda: None, spawn=broken) is None
+    assert "could not be started" in caplog.text
+    assert capture_module._LateCopy._pending is None
 
 
 def test_send_copy_that_fails_returns_none_and_touches_nothing():

@@ -29,7 +29,7 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
     What was on the clipboard before is put back whenever the copy happened, and is never touched when it did not.
     `sleep` is also the clock of the wait: the time slept is counted, the system clock is not read. A copy that lands
     after the wait is never read, and for `grace` seconds more a watch handed to `spawn`, on `watch_sleep`, puts the
-    clipboard back under it.
+    clipboard back under it. A capture that reads while an earlier press's copy is still in flight watches as well.
     """
     if clipboard is None:
         from sloth.win import clipboard
@@ -37,7 +37,9 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
         from sloth.win.keys import send_copy
     from sloth.win.clipboard import ClipboardBusy
 
-    _LateCopy.cancel_pending()  # its clipboard is the one this capture is about to keep, and this copy is not its own
+    # An earlier press may still have a copy in flight. What already landed of it is put back now, before this capture
+    # keeps the clipboard as it finds it; what has not landed yet is counted, so this capture's watch covers it too.
+    in_flight = _LateCopy.settle_pending()
     try:
         # The snapshot comes first, and the order carries weight: reading every format makes a delayed-rendered one
         # render, which can itself move the sequence number. Taken after the number, that render would look like
@@ -45,16 +47,20 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
         saved = clipboard.snapshot()
         before = clipboard.sequence_number()
     except ClipboardBusy:
+        if in_flight:  # this capture gives up, so the earlier press's watch is handed on rather than dropped
+            _LateCopy.watch(clipboard, in_flight.saved, in_flight.before, in_flight.copies, grace, spawn, watch_sleep,
+                            ClipboardBusy)
         return None
     try:
         send_copy()
     except OSError:
         _log.warning("the copy could not be sent", exc_info=True)  # a part of it may still have arrived: look anyway
+    copies = 1 + (in_flight.copies if in_flight else 0)
     if not _changed(clipboard, before, wait, sleep):
         # A slow window (a large selection in Word or Excel, a remote desktop, a busy Electron app) may still copy
         # after the wait. Nothing is read then, but its copy would leave the clipboard holding the selection instead
         # of what was copied before, and nothing would ever put that back. So the watch does.
-        _LateCopy.watch(clipboard, saved, before, grace, spawn, watch_sleep, ClipboardBusy)
+        _LateCopy.watch(clipboard, saved, before, copies, grace, spawn, watch_sleep, ClipboardBusy)
         return None
 
     try:
@@ -63,6 +69,12 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
         return None
     finally:
         _restore(clipboard, saved, ClipboardBusy)
+        if copies > 1:
+            # Two copies were in flight and one has landed: the other one, likely this press's own from a window
+            # that was slow once already, is still to come. Only then is a reading followed by a watch; after an
+            # ordinary one it would undo the person's next copy of their own.
+            _LateCopy.watch(clipboard, saved, clipboard.sequence_number(), copies - 1, grace, spawn, watch_sleep,
+                            ClipboardBusy)
     if not text or not text.strip():
         return None
     return Captured(html=html, text=text)
@@ -93,43 +105,71 @@ _watch_lock = threading.Lock()  # held while a watch decides and restores, and w
 
 
 class _LateCopy:
-    """Watches, for a short while after a capture gave up, for its copy arriving late, and puts the snapshot back.
+    """Watches, for a short while after a capture, for copies still in flight, and puts the snapshot back under each.
 
-    It never reads the clipboard's content: a copy that came too late is not read aloud. At most one is pending; a new
-    capture cancels it first, because the new capture's own copy would otherwise look to it like the late one.
+    It never reads the clipboard's content: a copy that came too late is not read aloud. At most one is pending. A new
+    capture settles it first: it puts back what has already landed, and takes over the count of what has not, because
+    its own copy would otherwise look to the old watch like the late one.
     """
 
     _pending: "_LateCopy | None" = None
 
-    def __init__(self, clipboard, saved, before: int, grace: float, sleep, busy: type[Exception]) -> None:
-        self._clipboard, self._saved, self._before = clipboard, saved, before
+    def __init__(self, clipboard, saved, before: int, copies: int, grace: float, sleep, busy: type[Exception]) -> None:
+        self.clipboard, self.saved, self.before, self.copies = clipboard, saved, before, copies
         self._grace, self._sleep, self._busy = grace, sleep, busy
         self._cancelled = False
 
     @classmethod
-    def watch(cls, clipboard, saved, before: int, grace: float, spawn, sleep, busy: type[Exception]) -> None:
-        late = cls(clipboard, saved, before, grace, sleep, busy)
+    def watch(cls, clipboard, saved, before: int, copies: int, grace: float, spawn, sleep,
+              busy: type[Exception]) -> None:
+        """Arms the watch for `copies` copies in flight. A watch that cannot be started is logged and forgotten."""
+        late = cls(clipboard, saved, before, copies, grace, sleep, busy)
         with _watch_lock:
             cls._pending = late
-        spawn(late._run)
+        try:
+            spawn(late._run)
+        except Exception:
+            _log.warning("the watch for a late copy could not be started", exc_info=True)
+            with _watch_lock:
+                if cls._pending is late:
+                    cls._pending = None
 
     @classmethod
-    def cancel_pending(cls) -> None:
+    def settle_pending(cls) -> "_LateCopy | None":
+        """Stops the pending watch. Whatever of its copies already landed is put back first; the watch is returned
+        when copies are still in flight, so the caller can take them over, and None when there are none."""
         with _watch_lock:
-            if cls._pending is not None:
-                cls._pending._cancelled = True
-                cls._pending = None
+            late, cls._pending = cls._pending, None
+            if late is None:
+                return None
+            late._cancelled = True
+            late._put_back_what_landed()
+            return late if late.copies > 0 else None
+
+    def _put_back_what_landed(self) -> None:
+        """With the lock held: one copy landed if the number moved. Its snapshot goes back, and the next copy is
+        looked for from the number after that."""
+        if self.clipboard.sequence_number() != self.before:
+            _restore(self.clipboard, self.saved, self._busy)
+            self.copies -= 1
+            self.before = self.clipboard.sequence_number()
 
     def _run(self) -> None:
+        steps = round(self._grace / _GRACE_POLL)
         try:
-            for _ in range(round(self._grace / _GRACE_POLL)):
+            remaining = steps
+            while remaining > 0:
                 self._sleep(_GRACE_POLL)
+                remaining -= 1
                 with _watch_lock:
                     if self._cancelled:
                         return
-                    if self._clipboard.sequence_number() != self._before:
-                        _restore(self._clipboard, self._saved, self._busy)
+                    copies = self.copies
+                    self._put_back_what_landed()
+                    if self.copies == 0:
                         return
+                    if self.copies < copies:
+                        remaining = steps  # the next copy in flight gets a grace of its own
         except Exception:
             _log.exception("the watch for a late copy failed")
         finally:
