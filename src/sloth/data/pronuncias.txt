@@ -1,0 +1,4 @@
+# Pronunciations that ship with Sloth: one "written = spoken" per line, whole words, case-sensitive.
+# The spoken side is a first guess. The owner picks the final spelling by ear, listening to the voice say it.
+# The owner's own file in %APPDATA%\Sloth\pronuncias.txt wins over this one.
+RAM = ram
