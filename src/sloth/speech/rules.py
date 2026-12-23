@@ -1,6 +1,6 @@
-"""Cleans one piece of text: takes out what a listener should not hear, writes out in words the few written forms the
-voice would misread (an amount of money, a size after a number, a time like 15h30), and leaves the rest as it was
-written.
+"""Cleans one piece of text: takes out what a listener should not hear, rewrites the few written forms the voice would
+misread (an amount of money, a size after a number, a number's thousands separators, a time like 15h30) as a person
+says them, and leaves the rest as it was written.
 
 `clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
 """
@@ -181,26 +181,35 @@ _AMOUNT_SIGN_FIRST = re.compile(
 _AMOUNT_SIGN_LAST = re.compile(
     rf"{_NUMBER_START}{_AMOUNT_NUMBER}{_AMOUNT_MAGNITUDE} ?(?P<sign>{_alternatives(_SIGN_AFTER)})(?!\w)")
 _SEPARATOR = re.compile(r"[.,]")
+_MOST_DIGITS = 15  # a longer number is no amount or count anybody says, and is left as it was written
+
+
+def _thousands_digits(written: str) -> str | None:
+    """`9,000` and `1.234.567` as their digits: every separator is the same one and is followed by exactly three
+    digits, after a first group of one to three digits that does not start with zero. None for anything else,
+    `1,23,456`, `0,125` and `1.2.3` among them."""
+    groups = _SEPARATOR.split(written)
+    if (len(groups) < 2 or len(set(_SEPARATOR.findall(written))) != 1 or not 1 <= len(groups[0]) <= 3
+            or groups[0][0] == "0" or any(len(group) != 3 for group in groups[1:])):
+        return None
+    return "".join(groups)
 
 
 def _amount_value(written: str) -> tuple[int, str] | None:
     """`9,000.50` and `9.000,50` are (9000, "50"): a last separator followed by one or two digits begins the decimals,
     and every other separator is followed by three digits and is the same one, in either style. None when the groups
     do not agree (`1,234.567`, `1,23,456`, `0.125`), which leaves the amount as it was written. So does a number of
-    more than 15 digits, which is no amount anybody says, and which Python would refuse to turn into an integer once it
-    passed 4300."""
+    more than 15 digits, which Python would also refuse to turn into an integer once it passed 4300."""
     whole, decimals, decimal_mark = written, "", None
     last = max(written.rfind("."), written.rfind(","))
     if last != -1 and len(written) - last - 1 <= 2:
         whole, decimals, decimal_mark = written[:last], written[last + 1:], written[last]
-    groups = _SEPARATOR.split(whole)
-    if len(groups) > 1:
-        marks = set(_SEPARATOR.findall(whole))
-        if (len(marks) != 1 or decimal_mark in marks or not 1 <= len(groups[0]) <= 3 or groups[0][0] == "0"
-                or any(len(group) != 3 for group in groups[1:])):
+    digits = whole
+    if _SEPARATOR.search(whole):
+        digits = _thousands_digits(whole)
+        if digits is None or (decimal_mark and decimal_mark in whole):
             return None
-    digits = "".join(groups)
-    return (int(digits), decimals) if len(digits) <= 15 else None
+    return (int(digits), decimals) if len(digits) <= _MOST_DIGITS else None
 
 
 _FEMININE_UNITS = ("zero", "uma", "duas", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze",
@@ -277,6 +286,26 @@ def _sizes_to_words(text: str) -> str:
     return _SIZE.sub(lambda m: f"{m.group(1)} {_SIZE_WORDS[m.group(2)]}{'' if m.group(1) == '1' else 's'}", text)
 
 
+# -- a number with separators -----------------------------------------------------------------------------------------
+# `10,000` is not "dez vírgula zero zero zero": a thousands separator is dropped and the voice reads the plain digits
+# right at every size. A comma before exactly three digits is taken as thousands, the English way, because that is what
+# it means in what is read here far more often than a Portuguese decimal does. It runs after the money rule, which
+# reads its own separators, and after the size rule, which decides a unit's plural from the number as written.
+# Atomic, so a number that turns out to be glued to a word (`10,000abc`, `3.12.txt`) is left whole, not retried shorter.
+_NUMBER = re.compile(rf"{_NUMBER_START}(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")
+
+
+def _number_as_said(match: re.Match) -> str:
+    written = match.group()
+    if sum(c.isdigit() for c in written) > _MOST_DIGITS:
+        return written
+    return _thousands_digits(written) or written
+
+
+def _numbers_as_said(text: str) -> str:
+    return _NUMBER.sub(_number_as_said, text)
+
+
 # A time as a whole token: `15h30` is not "quinze agá trinta". Minutes are two digits, 00 to 59, `min` optional.
 _TIME = re.compile(rf"{_NUMBER_START}(\d{{1,2}})h(?:([0-5]\d)(?:min)?)?(?!\w)")
 # The voice reads a digit before "hora" as masculine ("um hora", "dois horas"), so the feminine hours are written.
@@ -314,6 +343,7 @@ _STEPS = (
     _collapse_whitespace,
     _amounts_to_words,
     _sizes_to_words,
+    _numbers_as_said,
     _times_to_words,
     _nothing_to_say,
 )

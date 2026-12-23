@@ -63,7 +63,7 @@ def test_symbols_inside_words_and_maths_stay():
     ("2 GB", "2 gigabaites"), ("16GB", "16 gigabaites"), ("1 GB", "1 gigabaite"), ("1,5 GB", "1,5 gigabaites"),
     ("1.7 GB", "1.7 gigabaites"), ("1,0 GB", "1,0 gigabaites"), ("512 KB", "512 quilobaites"),
     ("64 kB", "64 quilobaites"), ("1 MB", "1 megabaite"), ("300 MB", "300 megabaites"), ("2 TB", "2 terabaites"),
-    ("1.000 GB", "1.000 gigabaites"), ("2\u00a0GB", "2 gigabaites"), ("**2 GB**", "2 gigabaites"),
+    ("1.000 GB", "1000 gigabaites"), ("10,000 MB", "10000 megabaites"), ("2\u00a0GB", "2 gigabaites"), ("**2 GB**", "2 gigabaites"),
     ("cerca de 2 GB livres.", "cerca de 2 gigabaites livres."), ("6 GB, 8 GB e 12GB", "6 gigabaites, 8 gigabaites e 12 gigabaites"),
 ])
 def test_a_size_after_a_number_is_said_as_a_word(written, spoken):
@@ -153,17 +153,45 @@ def test_each_amount_in_a_range_or_a_list_is_said_on_its_own(written, spoken):
 
 
 @pytest.mark.parametrize("text", [
-    "$HOME", "echo $x", "o $ sozinho", "custa $ e pronto", "pague $$ x", "9,000", "9.000", "1,5", "A$5", "C$ 10", "x$5", "$9,000abc",
-    "$1,234.567", "$1.234,567", "$1,23,456", "$1234,567", "$0.125", "9,000 dólares", "20 €uros", "5USDT", "2 mil",
+    "$HOME", "echo $x", "o $ sozinho", "custa $ e pronto", "pague $$ x", "1,5", "A$5", "C$ 10", "x$5", "$9,000abc",
+    "$1,234.567", "$1.234,567", "$1,23,456", "$1234,567", "$0.125", "20 €uros", "5USDT", "2 mil",
     "o R$", "R$ x", "USD", "a USD b", "USDA 5", "$1234567890123456",
 ])
 def test_what_is_not_an_amount_of_money_is_left_alone(text):
     assert clean(text) == text
 
 
+@pytest.mark.parametrize("written, spoken", [
+    # the owner's report: "dez vírgula zero zero zero usuários"
+    ("10,000 usuários", "10000 usuários"), ("1,234,567", "1234567"), ("1.234.567", "1234567"), ("10.000", "10000"),
+    ("9,000", "9000"), ("9.000", "9000"), ("9,000 dólares", "9000 dólares"), ("1,234 kg", "1234 kg"),
+    ("1,000,000,000", "1000000000"), ("são 10,000.", "são 10000."), ("(10,000)", "(10000)"),
+    ("10,000-20,000", "10000-20000"), ("de 1,000 a 2,000 pessoas", "de 1000 a 2000 pessoas"),
+    ("999,999,999,999,999", "999999999999999"),
+])
+def test_a_thousands_separator_is_written_as_plain_digits(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("text", [
+    "0,125", "0,5", "2,5", "1,5", "v1,000", "abc10,000", "10,000abc", "1,23,456", "1,234.567", "1234,567", "01,000",
+    "1,0000", "1,00", "9,999,999,999,999,999", "1,234,567,890,123,456", "1.234,56", "1,000,00", "1,000.000",
+])
+def test_what_is_not_a_thousands_separator_is_left_alone(text):
+    assert clean(text) == text
+
+
 @pytest.mark.parametrize("unit", ["$9,000 ", "$", "R$ 1.234,56 ", "1 ", "1,", "9 9 USD ", "$1" + "," * 3,
                                   "$" + "9" * 99_999, "9" * 99_996 + " USD", "$" + "9,000" * 20_000])
 def test_a_line_of_100000_characters_of_money_is_cleaned_in_under_a_second(unit):
+    line = (unit * (100_000 // len(unit) + 1))[:100_000]
+    began = time.perf_counter()
+    clean(line)
+    assert time.perf_counter() - began < 1.0
+
+
+@pytest.mark.parametrize("unit", ["10,000 ", "123,", "1.000.000 ", "1,"])
+def test_a_line_of_100000_characters_of_numbers_is_cleaned_in_under_a_second(unit):
     line = (unit * (100_000 // len(unit) + 1))[:100_000]
     began = time.perf_counter()
     clean(line)
