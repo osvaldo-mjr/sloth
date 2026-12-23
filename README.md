@@ -6,7 +6,7 @@ Reads aloud the text you select, in Brazilian Portuguese, with a neural voice (K
 
 It was made for one person's use and is here as it is: it may not suit your case, it may have defects, and nobody promises to fix them. The license is MIT, and its text is in `LICENSE`.
 
-**The voice speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. What you read on screen follows the Windows display language: the tray menu, the pronunciations window, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
+**The voice speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. What you read on screen follows the Windows display language: the tray menu, the pronunciations and shortcuts windows, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
 
 ## What you need
 
@@ -44,6 +44,8 @@ The program waits up to 1.5 seconds for the shortcut's keys to be released. If t
 
 If nothing is selected, or the selection has nothing to say, a short tone plays and nothing is read.
 
+Any of the three shortcuts can be changed in the **Shortcuts** (*Atalhos*) window, from the tray menu (see "Change a shortcut" below).
+
 To fix how a word is said, select it and press **Ctrl+Alt+F**. The pronunciations window opens on that word, with the spelling it has today on the right when it has one, and the keyboard there, ready for you to type a new spelling, hear it and save it (see "Teach a pronunciation" below). It does not stop or start a reading. A selection of more than one line or more than 40 characters is not taken as a word: the window opens with the left field empty. With nothing selected, or with its keys still held after 1.5 seconds, it opens as the menu item opens it, and no tone plays.
 
 ### Three things to know
@@ -57,6 +59,7 @@ The program lives in the tray, near the clock. To open it again after closing it
 - **Speed** (*Velocidade*): starts at 1.3.
 - **Voice** (*Voz*): among the Portuguese voices the model includes.
 - **Open pronunciations** (*Abrir as pronúncias*): opens the window where you teach the voice how to say a word (see below).
+- **Shortcuts** (*Atalhos*): opens the window where you change the three shortcuts (see below).
 - **See the last reading** (*Ver a última leitura*): what was copied and what was said.
 - **Start with Windows** (*Abrir com o Windows*): turns it on and off.
 - **Quit** (*Sair*).
@@ -67,7 +70,7 @@ In this version the voice reads everything in the Portuguese voice, English incl
 
 ### Settings
 
-The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting values, the first time Sloth opens. Sloth reads the file once, when it opens: after editing it, **quit and reopen Sloth** (from the tray menu, **Quit** (*Sair*), then the Start menu shortcut).
+The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting values, the first time Sloth opens. Sloth reads the file once, when it opens: after editing it by hand, **quit and reopen Sloth** (from the tray menu, **Quit** (*Sair*), then the Start menu shortcut). The shortcuts need no editing by hand: the **Shortcuts** window changes them at once and writes them here (see "Change a shortcut" below), and the three keys stay in this table for anyone who prefers the file.
 
 | Key | Values | Starts at |
 |---|---|---|
@@ -75,29 +78,44 @@ The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting valu
 | `voice` | the name of a Portuguese voice in the model | `"pf_dora"` |
 | `language` | the voice's language | `"pt-br"` |
 | `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory; a reading left paused this long is stopped | `5` |
-| `hotkey` | the shortcut that reads the selection and stops the reading, for example `"ctrl+shift+space"`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
+| `hotkey` | the shortcut that reads the selection and stops the reading, for example `"ctrl+shift+space"`: one key (a letter, a digit, `f1` to `f24`, `space`, `enter`, `tab`, `esc`, `backspace`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `up`, `right` or `down`) with at least one of `ctrl`, `alt`, `shift` and `win`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
 | `pronunciation_hotkey` | the shortcut that opens the pronunciations window on the selected word, written like `hotkey` | `"ctrl+alt+f"` |
 | `pause_hotkey` | the shortcut that pauses the reading and goes on with it, written like `hotkey` | `"ctrl+alt+p"` |
 | `copy_chord` | `"ctrl+c"` or `"ctrl+insert"`: the keys Sloth sends to copy the selection | `"ctrl+c"` |
 | `keep_last_reading` | `true` or `false`: whether to keep the last reading | `true` |
 | `pauses_ms` | pauses in milliseconds, each a whole number from 0 to 5000 | see below |
 
-If two of the three shortcuts are the same combination, the one higher in the table keeps it, and a notice says which setting does not work.
+If two of the three shortcuts are the same combination, the one higher in the table keeps it, and a notice says which one is left without a shortcut. That notice, and the one for a shortcut another program already holds, send you to the **Shortcuts** window to choose another.
 
 The pauses in `pauses_ms` are `clause` (between parts of a sentence) 120, `sentence` (end of a sentence) 250, `line` (line break) 350, `item` (list item) 350, `cell` (table cell) 200, `paragraph` 600, `heading` 800 and `end` (end of the text) 0. You can write only the ones you want to change.
 
-Example, to change the shortcut to Ctrl+Alt+L and make paragraph pauses shorter:
+Example, to make paragraph pauses shorter:
 
 ```
 {
-  "hotkey": "ctrl+alt+l",
   "pauses_ms": { "paragraph": 400 }
 }
 ```
 
-Changes to speed and voice made from the tray menu are also written to this file.
+Changes to speed and voice made from the tray menu, and to the shortcuts made in the **Shortcuts** window, are also written to this file, one key at a time, so an edit of your own to the other keys is kept.
 
 The language of the menu and the messages is not in this file: to see the other one, set the environment variable `SLOTH_LANG` to `pt` or `en` before Sloth opens (any other value is ignored).
+
+### Change a shortcut
+
+**Shortcuts** (*Atalhos*) in the tray menu opens a small window with the three shortcuts, each with what it does and the combination it has now:
+
+1. **Read the selection, or stop the reading** (*Ler a seleção, ou parar a leitura*), at first Ctrl+Shift+Space.
+2. **Pause and go on with the reading** (*Pausar e continuar a leitura*), at first Ctrl+Alt+P.
+3. **Open the pronunciations on the selected word** (*Abrir as pronúncias na palavra selecionada*), at first Ctrl+Alt+F.
+
+Click **Change** (*Mudar*) on a row and press the new combination: a key together with Ctrl, Alt or Shift (or more than one of them). It works at once, with no restart, and is written to `config.json`; the last line says **Saved:** (*Guardado:*) and the combination. While a row waits for the keys, none of the three shortcuts works, so the keys you press reach only the window. Esc, **Cancel** (*Cancelar*), closing the window or switching to another program leaves the row as it was.
+
+These are refused, with the reason on the last line, and the row keeps waiting for another: a key alone; Shift alone with any key but F1 to F24 (Shift+P would take every capital P you type anywhere); a key a shortcut cannot have (the keypad's, punctuation); a combination with the Windows key; and Ctrl+C or Ctrl+Insert, which Sloth itself presses to copy. These are refused too, and the row keeps the combination it had, which goes on working: the combination another row has, and one another program already holds.
+
+**Restore the defaults** (*Restaurar os padrões*) puts the three back to the combinations they start with, each under the same checks.
+
+If the window cannot be drawn on some computer, the menu item opens `config.json` in the editor instead.
 
 ### Teach a pronunciation
 
@@ -173,7 +191,7 @@ This list is only a courtesy: each project's own license applies, not what is wr
 | Kokoro model | the voice | Apache-2.0 |
 | espeak-ng | turning text into phonemes | GPL-3.0 |
 | pystray | the tray icon | LGPL-3.0 |
-| tkinter and Tcl/Tk, which come with Python | the pronunciations window | PSF License; Tcl/Tk's own BSD-style license |
+| tkinter and Tcl/Tk, which come with Python | the pronunciations and shortcuts windows | PSF License; Tcl/Tk's own BSD-style license |
 | sounddevice | playing the sound | MIT |
 | Pillow | drawing the icon | MIT-CMU (HPND) |
 

@@ -1,7 +1,7 @@
 """The tray icon and its menu: the menu as plain data that can be tested, and pystray as the thin shell that shows it.
 
-Also what two entries open in the editor (the pronunciations file only when the pronunciations window cannot be
-drawn), and the icon, drawn in code, which that window wears too.
+Also what three entries open in the editor (the pronunciations file and the settings file only when the window that
+entry opens cannot be drawn), and the icon, drawn in code, which those windows wear too.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ def menu_entries(
     set_speed: Callable[[float], None],
     set_voice: Callable[[str], None],
     open_pronunciations: Callable[[], None],
+    open_shortcuts: Callable[[], None],
     open_last_reading: Callable[[], None],
     toggle_startup: Callable[[], None],
     quit_: Callable[[], None],
@@ -52,6 +53,7 @@ def menu_entries(
         MenuEntry(texts.MENU_SPEED, children=speeds),
         MenuEntry(texts.MENU_VOICE, children=names or (MenuEntry(texts.MENU_NO_VOICES),)),
         MenuEntry(texts.MENU_PRONUNCIATIONS, open_pronunciations),
+        MenuEntry(texts.MENU_SHORTCUTS, open_shortcuts),
         MenuEntry(texts.MENU_LAST_READING, open_last_reading),
         MenuEntry(texts.MENU_STARTUP, toggle_startup, checked=startup_on),
         MenuEntry(texts.MENU_QUIT, quit_),
@@ -69,6 +71,20 @@ def open_pronunciations(path: Path, notify: Callable[[str], None], opener: Calla
         opener(str(path))
     except OSError:
         _log.warning("the pronunciation file could not be opened", exc_info=True)
+        notify(texts.CANNOT_OPEN)
+
+
+def open_settings(path: Path, notify: Callable[[str], None], opener: Callable[[str], None] | None = None) -> None:
+    """Creates the settings file with the starting values when missing, then opens it in the default editor. The menu
+    entry does this only when the shortcuts window cannot be drawn."""
+    from sloth.config import write_defaults
+
+    opener = opener or os.startfile
+    try:
+        write_defaults(path)
+        opener(str(path))
+    except OSError:
+        _log.warning("the settings file could not be opened", exc_info=True)
         notify(texts.CANNOT_OPEN)
 
 

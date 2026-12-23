@@ -306,15 +306,17 @@ def main() -> int:
 
 
 def _start(tray) -> Callable[[], None]:
-    """Everything between the tray and its loop: settings, voice, reader, pronunciations window, menu and the
-    shortcuts. Returns what stops them."""
+    """Everything between the tray and its loop: settings, voice, reader, the pronunciations and shortcuts windows,
+    menu and the shortcuts. Returns what stops them."""
     from sloth.config import load_settings, save_setting, write_defaults
     from sloth.last_reading import drop_if_not_kept, write_last_reading
     from sloth.models import voice_files
     from sloth.pronunciation_screen import Screen
     from sloth.pronunciation_window import Window
     from sloth.shortcuts import Shortcuts
-    from sloth.tray import menu_entries, open_last_reading, open_pronunciations
+    from sloth.shortcuts_screen import ShortcutsScreen
+    from sloth.shortcuts_window import ShortcutsWindow
+    from sloth.tray import menu_entries, open_last_reading, open_pronunciations, open_settings
     from sloth.voice.engine import KokoroEngine
     from sloth.voice.player import Player
     from sloth.voice.reader import Reader
@@ -326,7 +328,7 @@ def _start(tray) -> Callable[[], None]:
     never_throttle()
     config_path = paths.config_file()
     try:
-        write_defaults(config_path)  # the first time, so the file the notices name is there to be edited
+        write_defaults(config_path)  # the first time, so a person who edits it finds every key there
     except OSError:
         _log.warning("the settings file could not be written", exc_info=True)
     settings, unusable = load_settings(config_path)
@@ -358,19 +360,26 @@ def _start(tray) -> Callable[[], None]:
               capture_word=capture_for(settings, "pronunciation_hotkey"),
               open_pronunciations=show_pronunciations)
     reader_holder.append(app)
+    shortcuts = Shortcuts(settings, HotkeyListener, {"hotkey": app.on_hotkey,
+                                                     "pronunciation_hotkey": app.on_pronunciation_hotkey,
+                                                     "pause_hotkey": app.on_pause_hotkey}, tray.notify)
+    show_shortcuts = windows.add(
+        "shortcuts",
+        lambda toplevel, scale: ShortcutsWindow(
+            toplevel, ShortcutsScreen(settings, shortcuts, lambda name: save_setting(config_path, settings, name)),
+            scale),
+        lambda: open_settings(config_path, tray.notify))  # when the window cannot be made
     tray.set_menu(lambda: menu_entries(
         settings, engine_voices(engine), startup_enabled(startup.enabled),
         app.set_speed, app.set_voice,
         show_pronunciations,
+        show_shortcuts,
         lambda: open_last_reading(paths.last_reading_file(), tray.notify),
         lambda: startup.set_enabled(not startup_enabled(startup.enabled)),
         tray.stop,
     ))
 
     reader.warm_up()
-    shortcuts = Shortcuts(settings, HotkeyListener, {"hotkey": app.on_hotkey,
-                                                     "pronunciation_hotkey": app.on_pronunciation_hotkey,
-                                                     "pause_hotkey": app.on_pause_hotkey}, tray.notify)
     shortcuts.start()
 
     def stop() -> None:

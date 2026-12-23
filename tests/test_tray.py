@@ -2,7 +2,7 @@
 
 from sloth import texts
 from sloth.config import Settings
-from sloth.tray import SPEEDS, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations
+from sloth.tray import SPEEDS, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations, open_settings
 
 
 def build(settings=None, voices=("pf_dora", "pm_alex"), startup_on=False, calls=None):
@@ -10,7 +10,8 @@ def build(settings=None, voices=("pf_dora", "pm_alex"), startup_on=False, calls=
     entries = menu_entries(
         settings or Settings(), list(voices), startup_on,
         lambda s: calls.append(("speed", s)), lambda v: calls.append(("voice", v)),
-        lambda: calls.append("pron"), lambda: calls.append("last"), lambda: calls.append("startup"), lambda: calls.append("quit"),
+        lambda: calls.append("pron"), lambda: calls.append("keys"), lambda: calls.append("last"),
+        lambda: calls.append("startup"), lambda: calls.append("quit"),
     )
     return entries, calls
 
@@ -18,13 +19,15 @@ def build(settings=None, voices=("pf_dora", "pm_alex"), startup_on=False, calls=
 def test_menu_has_the_labels_of_the_brief_in_order(monkeypatch):
     monkeypatch.setenv("SLOTH_LANG", "pt")
     entries, _ = build()
-    assert [e.label for e in entries] == ["Velocidade", "Voz", "Abrir as pronúncias", "Ver a última leitura", "Abrir com o Windows", "Sair"]
+    assert [e.label for e in entries] == ["Velocidade", "Voz", "Abrir as pronúncias", "Atalhos", "Ver a última leitura",
+                                          "Abrir com o Windows", "Sair"]
 
 
 def test_menu_is_in_english_when_the_language_is_english(monkeypatch):
     monkeypatch.setenv("SLOTH_LANG", "en")
     entries, _ = build(voices=())
-    assert [e.label for e in entries] == ["Speed", "Voice", "Open pronunciations", "See the last reading", "Start with Windows", "Quit"]
+    assert [e.label for e in entries] == ["Speed", "Voice", "Open pronunciations", "Shortcuts", "See the last reading",
+                                          "Start with Windows", "Quit"]
     assert [c.label for c in entries[0].children][:2] == ["1.0", "1.1"]
     assert [c.label for c in entries[1].children] == ["No voices available"]
 
@@ -60,10 +63,36 @@ def test_no_voices_shows_one_disabled_line():
 
 def test_startup_mark_follows_the_registry_and_each_entry_calls_its_action():
     entries, calls = build(startup_on=True)
-    assert entries[4].checked is True
+    assert entries[5].checked is True
     for entry in entries[2:]:
         entry.action()
-    assert calls == ["pron", "last", "startup", "quit"]
+    assert calls == ["pron", "keys", "last", "startup", "quit"]
+
+
+def test_the_settings_file_is_opened_and_made_with_the_starting_values_when_missing(tmp_path):
+    import json
+
+    path, opened, notices = tmp_path / "sub" / "config.json", [], []
+    open_settings(path, notices.append, opened.append)
+    assert opened == [str(path)] and notices == []
+    assert json.loads(path.read_text(encoding="utf-8"))["pause_hotkey"] == "ctrl+alt+p"
+
+
+def test_an_existing_settings_file_is_opened_as_it_is(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"hotkey": "ctrl+alt+l"}', encoding="utf-8")
+    open_settings(path, lambda m: None, lambda p: None)
+    assert path.read_text(encoding="utf-8") == '{"hotkey": "ctrl+alt+l"}'
+
+
+def test_a_settings_file_that_cannot_be_opened_is_a_notice_not_a_crash(tmp_path):
+    notices = []
+
+    def broken(path):
+        raise OSError("no editor")
+
+    open_settings(tmp_path / "config.json", notices.append, broken)
+    assert notices == [texts.CANNOT_OPEN]
 
 
 def test_pronunciation_file_is_created_with_an_explanation_and_opened(tmp_path, monkeypatch):
