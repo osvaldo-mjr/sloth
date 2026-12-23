@@ -107,6 +107,28 @@ SENTENCES: dict[str, Both] = {
     "KEYS_PAUSE": Both(pt="Pausar e continuar a leitura", en="Pause and go on with the reading"),
     "KEYS_PRONUNCIATION": Both(pt="Abrir as pronúncias na palavra selecionada",
                                en="Open the pronunciations on the selected word"),
+    "KEYS_TITLE": Both(pt="Sloth: atalhos", en="Sloth: shortcuts"),
+    "KEYS_HINT": Both(pt="Para trocar um atalho, clique em Mudar e aperte a nova combinação de teclas.",
+                      en="To change a shortcut, click Change and press the new key combination."),
+    "KEYS_CHANGE": Both(pt="Mudar", en="Change"),
+    "KEYS_CANCEL": Both(pt="Cancelar", en="Cancel"),  # the waiting row's button
+    "KEYS_RESTORE": Both(pt="Restaurar os padrões", en="Restore the defaults"),
+    "KEYS_WAITING": Both(pt="Aperte a nova combinação…", en="Press the new combination…"),
+    # The last line: what it says when nothing went wrong, while a row waits, and after a change.
+    "KEYS_APPLIES": Both(pt="Um atalho mudado vale na hora.", en="A changed shortcut works at once."),
+    "KEYS_WAITING_HINT": Both(pt="Segure Ctrl, Alt ou Shift e aperte a tecla. Esc deixa como estava.",
+                              en="Hold Ctrl, Alt or Shift and press the key. Esc leaves it as it was."),
+    "KEYS_SAVED": Both(pt="Guardado: {shortcut}", en="Saved: {shortcut}"),
+    "KEYS_RESTORED": Both(pt="Os padrões estão de volta.", en="The defaults are back."),
+    # A combination refused: the row keeps the one it had, and it works.
+    "KEYS_SAME_AS_ROW": Both(pt="{shortcut} já é o atalho de \"{other}\". Ficou como estava.",
+                             en="{shortcut} is already the shortcut to \"{other}\". Nothing changed."),
+    "KEYS_TAKEN": Both(pt="{shortcut} já está em uso por outro programa. Ficou como estava.",
+                       en="{shortcut} is already used by another program. Nothing changed."),
+    "KEYS_FAILED": Both(pt="Não consegui ligar {shortcut}. Ficou como estava.",
+                        en="I could not turn on {shortcut}. Nothing changed."),
+    "KEYS_UNSAVED": Both(pt="Não consegui guardar no arquivo config.json, então ficou como estava.",
+                         en="I could not write to the file config.json, so nothing changed."),
     # A key's name in a combination: the others are written alike in both.
     "KEY_SPACE": Both(pt="Espaço", en="Space"),
     "KEY_LEFT": Both(pt="Seta para a esquerda", en="Left arrow"),
