@@ -31,9 +31,34 @@ def test_an_aside_that_holds_a_whole_sentence_keeps_its_own_full_stop():
 
 
 def test_an_aside_inside_an_aside_is_announced_twice():
-    assert clean("A (B (C) D) E") == (
-        "A, abre parênteses, B, abre parênteses, C, fecha parênteses, D, fecha parênteses, E")
-    assert clean("A (B (C))") == "A, abre parênteses, B, abre parênteses, C, fecha parênteses, fecha parênteses"
+    assert clean("um (dois (três) quatro) cinco") == (
+        "um, abre parênteses, dois, abre parênteses, três, fecha parênteses, quatro, fecha parênteses, cinco")
+    assert clean("um (dois (três))") == (
+        "um, abre parênteses, dois, abre parênteses, três, fecha parênteses, fecha parênteses")
+
+
+@pytest.mark.parametrize("text", [
+    "As opções são (a) só pausa, (b) fala sempre e (c) nunca fala.", "(A) primeiro, (B) segundo",
+    "Veja a nota (1) e a figura (12).", "(i) um, (ii) dois, (iv) quatro e (viii) oito", "passo (3) de (10)",
+])
+def test_a_letter_or_a_small_number_between_parentheses_numbers_an_item_and_is_left_as_written(text):
+    assert clean(text) == text
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("em (2026) foi", "em, abre parênteses, 2026, fecha parênteses, foi"),
+    ("memória (RAM) livre", "memória, abre parênteses, RAM, fecha parênteses, livre"),
+    ("certo (ok) então", "certo, abre parênteses, ok, fecha parênteses, então"),
+    ("foram (100) ao todo", "foram, abre parênteses, 100, fecha parênteses, ao todo"),
+    ("a mistura (mix) ficou", "a mistura, abre parênteses, mix, fecha parênteses, ficou"),  # a word, not a numeral
+])
+def test_a_word_or_a_longer_number_between_parentheses_is_still_an_aside(written, spoken):
+    assert clean(written) == spoken
+
+
+def test_an_aside_before_a_dash_takes_no_comma_since_the_dash_is_the_breath():
+    assert clean("o tipo (ver a nota) — nada muda — segue") == (
+        "o tipo, abre parênteses, ver a nota, fecha parênteses — nada muda — segue")
 
 
 @pytest.mark.parametrize("text", [

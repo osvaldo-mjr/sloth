@@ -18,6 +18,7 @@ import re
 from itertools import accumulate
 
 _ATTACHES = ".,;:!?…)]}\"”’»'"  # what can follow a closing mark with no separator of ours: it is punctuation already
+_DASHES = ("—", "–")  # after a closing mark a dash takes a space and no comma: the dash is the breath
 _ENDS_SENTENCE = ".!?…"
 _NO_COMMA_AFTER = ",;:—–-"  # a comma is already there, or a dash that is a breath
 _OPENERS = "([{“«‘\"'"
@@ -58,7 +59,7 @@ def _closing(words: str, last: str, following: str, next_is_mark: bool) -> tuple
         return head, ""
     if next_is_mark:
         return head, ","
-    if following in _ATTACHES:
+    if following in _ATTACHES or following in _DASHES:
         return head, ""
     return head, "." if ended and following.isupper() else ","
 
@@ -84,7 +85,7 @@ def _wrap(text: str, marks: _Marks) -> str:
             following = text[following_at:following_at + 1]
             head, separator = _closing(words, last, following, following_at in marks)
             out.append(head + separator)
-            last, join = (separator or head[-1]), bool(separator)
+            last, join = (separator or head[-1]), bool(separator) or following in _DASHES
         pos, after_mark = index + 1, True
     tail = text[pos:].lstrip() if after_mark else text[pos:]
     if tail:
@@ -95,6 +96,8 @@ def _wrap(text: str, marks: _Marks) -> str:
 # -- parentheses -----------------------------------------------------------------------------------------------------
 
 _PARENTHESIS = re.compile(r"[()]")
+# `(a)`, `(1)`, `(12)` and `(iv)` number an item of a list written along a sentence; they are no aside.
+_NUMBERS_AN_ITEM = re.compile(r"[^\W\d_]|\d{1,2}|[ivx]{2,4}|[IVX]{2,4}")
 
 
 def _is_smiley(text: str, index: int) -> bool:
@@ -107,7 +110,8 @@ def _is_smiley(text: str, index: int) -> bool:
 def _parenthesis_marks(text: str) -> _Marks:
     """Every pair that is an aside: the two marks pair up as brackets do, in the same paragraph, and are left as
     written when the opening one touches the word before it (`f(x)`, `arquivo(s)`, `print()`), when nothing that can be
-    said stands between them, or when one is a smiley. A list marker (`a)`, `1)`) has no partner and stays."""
+    said stands between them, when what stands between them numbers an item (`(a)`, `(1)`, `(iv)`), or when one is a
+    smiley. A list marker (`a)`, `1)`) has no partner and stays."""
     said_before = list(accumulate((c.isalnum() for c in text), initial=0))  # characters said, up to each index
     marks: _Marks = {}
     stack: list[tuple[int, bool]] = []  # where a `(` stands, and whether it is an aside's
@@ -119,7 +123,8 @@ def _parenthesis_marks(text: str) -> _Marks:
             stack.append((index, not glued and not _is_smiley(text, index)))
         elif stack and not _is_smiley(text, index):
             opened, is_aside = stack.pop()
-            if is_aside and said_before[index] > said_before[opened]:
+            if (is_aside and said_before[index] > said_before[opened]
+                    and not _NUMBERS_AN_ITEM.fullmatch(text, opened + 1, index)):
                 marks[opened] = (True, "abre parênteses")
                 marks[index] = (False, "fecha parênteses")
     return marks
