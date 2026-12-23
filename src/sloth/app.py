@@ -1,4 +1,6 @@
-"""The wiring of the program and the decision a press of the shortcut takes: stop, or capture, prepare and read."""
+"""The wiring of the program and the decision a press of either shortcut takes: for the reading's, stop, or capture,
+prepare and read; for the pronunciation shortcut's, capture the selected word and open the pronunciations window on
+it."""
 
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from sloth.speech.segments import Segment
 from sloth.voice.engine import SAMPLE_RATE, ModelMissing, is_card_failure
 
 _log = logging.getLogger(__name__)
+_LONGEST_WORD = 40  # characters: a selection longer than this is not a word to teach
 
 
 class PronunciationTable:
@@ -116,6 +119,18 @@ class ShortTone:
             self._busy.release()
 
 
+def selected_word(captured: Captured | None) -> str | None:
+    """What the pronunciation shortcut opens the window on: the selection as plain text without the spaces around it;
+    "" when that is not a word (more than one line, or longer than `_LONGEST_WORD`); None when nothing was selected,
+    and the window then opens as the tray item opens it."""
+    if captured is None or not captured.text.strip():
+        return None
+    word = captured.text.strip()
+    if len(word) > _LONGEST_WORD or len(word.splitlines()) > 1:
+        return ""
+    return word
+
+
 def startup_enabled(enabled: Callable[[], bool]) -> bool:
     try:
         return enabled()
@@ -135,6 +150,9 @@ class App:
         beep: Callable[[], None],
         record: Callable[[Captured, Sequence[Segment]], None],
         save: Callable[[Settings, str], None],  # the settings and the name of the one key that changed
+        *,
+        capture_word: Callable[[], Captured | None],  # the capture of the pronunciation shortcut, waiting for its keys
+        open_pronunciations: Callable[[str | None], None],  # the window, on a word, on "", or as the tray opens it
     ) -> None:
         self.settings = settings
         self._reader = reader
@@ -144,7 +162,9 @@ class App:
         self._beep = beep
         self._record = record
         self._save = save
-        self._press = threading.Lock()  # one press is decided at a time, from the stop to the start
+        self._capture_word = capture_word
+        self._open_pronunciations = open_pronunciations
+        self._press = threading.Lock()  # one press of either shortcut is decided at a time, from the stop to the start
 
     def on_hotkey(self) -> None:
         with self._press:
@@ -171,6 +191,23 @@ class App:
                 except Exception as error:
                     _log.warning("the last reading could not be written\n%s", logfile.trace(error))
             self._reader.start(segments, self.settings.speed)
+
+    def on_pronunciation_hotkey(self) -> None:
+        """The selected word captured and the pronunciations window opened on it. A reading in progress goes on;
+        nothing is read, no tone is played and the last reading is not written."""
+        with self._press:
+            try:
+                word = selected_word(self._capture_word())
+            except Exception as error:
+                # Traced without the message, which may quote the selection; the window still opens, as the tray's.
+                _log.error("the selection could not be captured for the pronunciations window\n%s",
+                           logfile.trace(error))
+                word = None
+        # Outside the press: the first opening waits for the window to be built, and a reading need not wait for that.
+        try:
+            self._open_pronunciations(word)
+        except Exception as error:
+            _log.error("the pronunciations window could not be opened\n%s", logfile.trace(error))
 
     def on_error(self, error: Exception) -> None:
         """Called by the reader on its own thread: logs the error without its message, which may quote the text being
@@ -200,16 +237,17 @@ class App:
             _log.warning("a notice could not be shown", exc_info=True)
 
 
-def bound_capture(settings: Settings, capture=None, send_copy=None, held_keys=None) -> Callable[[], Captured | None]:
-    """The capture a press runs: `capture_selection` with a `send_copy` that sends the settings' copy chord and waits
-    for the keys of the settings' own shortcut to be let go."""
+def bound_capture(settings: Settings, hotkey: str, capture=None, send_copy=None,
+                  held_keys=None) -> Callable[[], Captured | None]:
+    """The capture a press of the shortcut `hotkey` runs: `capture_selection` with a `send_copy` that sends the
+    settings' copy chord and waits for the keys of `hotkey`, the shortcut that was pressed, to be let go."""
     if capture is None:
         from sloth.capture import capture_selection as capture
     if send_copy is None or held_keys is None:
         from sloth.win import keys
 
         send_copy, held_keys = send_copy or keys.send_copy, held_keys or keys.held_keys
-    send = functools.partial(send_copy, chord=settings.copy_chord, held=held_keys(settings.hotkey))
+    send = functools.partial(send_copy, chord=settings.copy_chord, held=held_keys(hotkey))
     return lambda: capture(send_copy=send)
 
 
@@ -225,6 +263,23 @@ def start_listener(listener, notify: Callable[[str], None], hotkey: str) -> None
     except Exception:
         _log.exception("the shortcut %s could not be started", hotkey)
         notify(texts.HOTKEY_FAILED.format(hotkey=hotkey))
+
+
+def start_shortcuts(settings: Settings, make_listener, notify: Callable[[str], None], on_reading: Callable[[], None],
+                    on_pronunciation: Callable[[], None]) -> list:
+    """Both shortcuts, each started with `start_listener`; the listeners to stop when the program ends. When the two
+    settings name one combination the reading keeps it, and the pronunciation shortcut is said and not started."""
+    from sloth.win.keys import parse_combo
+
+    listeners = [make_listener(settings.hotkey, on_reading)]
+    start_listener(listeners[0], notify, settings.hotkey)
+    if parse_combo(settings.pronunciation_hotkey) == parse_combo(settings.hotkey):
+        _log.warning("the pronunciation shortcut %s is the reading's; it is not started", settings.pronunciation_hotkey)
+        notify(texts.HOTKEY_SAME_AS_READING.format(hotkey=settings.pronunciation_hotkey))
+        return listeners
+    listeners.append(make_listener(settings.pronunciation_hotkey, on_pronunciation))
+    start_listener(listeners[1], notify, settings.pronunciation_hotkey)
+    return listeners
 
 
 def run(tray, start: Callable[[], Callable[[], None]]) -> int:
@@ -266,8 +321,8 @@ def main() -> int:
 
 
 def _start(tray) -> Callable[[], None]:
-    """Everything between the tray and its loop: settings, voice, reader, pronunciations window, menu and shortcut.
-    Returns what stops them."""
+    """Everything between the tray and its loop: settings, voice, reader, pronunciations window, menu and the two
+    shortcuts. Returns what stops them."""
     from sloth.config import load_settings, save_setting, write_defaults
     from sloth.last_reading import drop_if_not_kept, write_last_reading
     from sloth.models import voice_files
@@ -303,14 +358,16 @@ def _start(tray) -> Callable[[], None]:
                     on_error=lambda error: reader_holder[0].on_error(error))
 
     table = PronunciationTable(paths.pronunciations_file(), tray.notify)
-    app = App(settings, reader, bound_capture(settings), table, tray.notify, beep,
-              lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
-              lambda current, name: save_setting(config_path, current, name))
-    reader_holder.append(app)
     window = PronunciationWindow(
         lambda: Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
                        lambda segments: reader.start(segments, settings.speed)),
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
+    app = App(settings, reader, bound_capture(settings, settings.hotkey), table, tray.notify, beep,
+              lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
+              lambda current, name: save_setting(config_path, current, name),
+              capture_word=bound_capture(settings, settings.pronunciation_hotkey),
+              open_pronunciations=window.show)
+    reader_holder.append(app)
     tray.set_menu(lambda: menu_entries(
         settings, engine_voices(engine), startup_enabled(startup.enabled),
         app.set_speed, app.set_voice,
@@ -321,12 +378,12 @@ def _start(tray) -> Callable[[], None]:
     ))
 
     reader.warm_up()
-    listener = HotkeyListener(settings.hotkey, app.on_hotkey)
-    start_listener(listener, tray.notify, settings.hotkey)
+    listeners = start_shortcuts(settings, HotkeyListener, tray.notify, app.on_hotkey, app.on_pronunciation_hotkey)
 
     def stop() -> None:
         window.stop()
-        listener.stop()
+        for listener in listeners:
+            listener.stop()
         reader.shutdown()
 
     return stop

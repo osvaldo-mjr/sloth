@@ -45,6 +45,11 @@ SENTENCES: dict[str, Both] = {
            "%APPDATA%\\Sloth\\config.json, depois feche e abra o Sloth.",
         en="The shortcut {hotkey} is already used by another program. Change the shortcut in the file "
            "%APPDATA%\\Sloth\\config.json, then quit and reopen Sloth."),
+    "HOTKEY_SAME_AS_READING": Both(
+        pt="O atalho {hotkey} já é o atalho de leitura, então ele não abre as pronúncias. Troque um dos dois no "
+           "arquivo %APPDATA%\\Sloth\\config.json, depois feche e abra o Sloth.",
+        en="The shortcut {hotkey} is already the reading shortcut, so it does not open the pronunciations. Change one "
+           "of them in the file %APPDATA%\\Sloth\\config.json, then quit and reopen Sloth."),
     "HOTKEY_FAILED": Both(pt="Não consegui ligar o atalho {hotkey}. Feche e abra o Sloth.",
                           en="I could not turn on the shortcut {hotkey}. Quit and reopen Sloth."),
     "START_FAILED": Both(

@@ -1,5 +1,5 @@
-"""The shortcut's decision, the pronunciation table, the error notices, the short tone, and the start-up's guards, all
-against fakes."""
+"""The two shortcuts' decisions and how they are started, the pronunciation table, the error notices, the short tone,
+and the start-up's guards, all against fakes."""
 
 import logging
 import os
@@ -10,7 +10,7 @@ import pytest
 
 from sloth import texts
 from sloth.app import (App, PronunciationTable, ShortTone, bound_capture, describe_error, run, start_listener,
-                       startup_enabled)
+                       start_shortcuts, startup_enabled)
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.voice.engine import GpuUnavailable, ModelMissing
@@ -34,21 +34,32 @@ class FakeReader:
         self.voice = voice
 
 
+NO_WINDOW = {"capture_word": lambda: None, "open_pronunciations": lambda word: None}
+
+
 class Rig:
-    def __init__(self, captured=Captured(None, "Olá mundo."), settings=None, capture_delay=0.0, record_error=None):
+    def __init__(self, captured=Captured(None, "Olá mundo."), settings=None, capture_delay=0.0, record_error=None,
+                 word=Captured(None, "GitHub")):
         self.settings = settings or Settings()
         self.reader = FakeReader()
         self.captured = captured
         self.capture_delay = capture_delay
         self.record_error = record_error
-        self.notices, self.beeps, self.records, self.saved = [], [], [], []
+        self.word = word  # what the pronunciation shortcut's capture finds
+        self.notices, self.beeps, self.records, self.saved, self.opened = [], [], [], [], []
         self.table = {"RAM": "ram"}
         self.app = App(self.settings, self.reader, self.capture, lambda: self.table, self.notices.append,
-                       lambda: self.beeps.append(1), self.record, lambda current, name: self.saved.append((current, name)))
+                       lambda: self.beeps.append(1), self.record,
+                       lambda current, name: self.saved.append((current, name)),
+                       capture_word=self.capture_word, open_pronunciations=self.opened.append)
 
     def capture(self):
         time.sleep(self.capture_delay)
         return self.captured
+
+    def capture_word(self):
+        time.sleep(self.capture_delay)
+        return self.word
 
     def record(self, captured, segments):
         if self.record_error:
@@ -102,7 +113,8 @@ def test_recording_can_be_turned_off_and_a_failing_record_does_not_stop_the_read
 def test_a_failing_capture_does_not_raise_and_says_so():
     rig = Rig()
     rig.capture = lambda: (_ for _ in ()).throw(RuntimeError("clipboard"))
-    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record, rig.saved.append)
+    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
+                  rig.saved.append, **NO_WINDOW)
     rig.app.on_hotkey()
     assert rig.notices == [texts.READING_FAILED] and rig.reader.calls == []
 
@@ -131,7 +143,7 @@ def test_set_speed_and_voice_change_save_and_tell_the_reader():
 def test_a_failing_save_does_not_raise():
     rig = Rig()
     rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
-                  lambda s, name: (_ for _ in ()).throw(ValueError("the file could not be read")))
+                  lambda s, name: (_ for _ in ()).throw(ValueError("the file could not be read")), **NO_WINDOW)
     rig.app.set_speed(1.1)
     assert rig.settings.speed == 1.1
 
@@ -146,10 +158,119 @@ def test_the_capture_sends_the_configured_chord_and_waits_for_the_configured_sho
     def send_copy(*, chord, held):
         return ("sent", chord, held)
 
-    capture_now = bound_capture(Settings(hotkey="ctrl+alt+f9", copy_chord="ctrl+insert"), capture, send_copy,
-                                lambda combo: ("keys of", combo))
-    assert capture_now() == "captured"
-    assert calls == [("sent", "ctrl+insert", ("keys of", "ctrl+alt+f9"))]
+    settings = Settings(hotkey="ctrl+alt+f9", pronunciation_hotkey="ctrl+alt+p", copy_chord="ctrl+insert")
+    reading = bound_capture(settings, settings.hotkey, capture, send_copy, lambda combo: ("keys of", combo))
+    word = bound_capture(settings, settings.pronunciation_hotkey, capture, send_copy, lambda combo: ("keys of", combo))
+    assert reading() == word() == "captured"
+    assert calls == [("sent", "ctrl+insert", ("keys of", "ctrl+alt+f9")),
+                     ("sent", "ctrl+insert", ("keys of", "ctrl+alt+p"))]  # each waits for its own shortcut's keys
+
+
+# The pronunciation shortcut: the selected word, and the window opened on it.
+
+def test_the_pronunciation_shortcut_opens_the_window_on_the_selected_word_without_the_spaces_around_it():
+    rig = Rig(word=Captured(b"<b>GitHub</b>", "  GitHub \r\n"))
+    rig.app.on_pronunciation_hotkey()
+    assert rig.opened == ["GitHub"]
+    assert rig.reader.calls == [] and rig.beeps == [] and rig.records == [] and rig.notices == []
+
+
+def test_the_pronunciation_shortcut_leaves_a_reading_in_progress_alone():
+    rig = Rig()
+    rig.reader.reading = True
+    rig.app.on_pronunciation_hotkey()
+    assert rig.opened == ["GitHub"] and rig.reader.calls == [] and rig.reader.reading
+
+
+def test_with_nothing_selected_the_window_opens_as_the_tray_item_opens_it_and_no_tone_plays():
+    rig = Rig(word=None)  # nothing selected, or the copy could not be sent
+    rig.app.on_pronunciation_hotkey()
+    assert rig.opened == [None] and rig.beeps == []
+    blank = Rig(word=Captured(None, " \n\t"))
+    blank.app.on_pronunciation_hotkey()
+    assert blank.opened == [None] and blank.beeps == []
+
+
+@pytest.mark.parametrize("selected", [
+    "GitHub\nGitLab", "GitHub\r\nGitLab", "um\u2028dois", "x" * 41, " " + "x" * 41 + " "])
+def test_a_selection_that_is_not_a_word_opens_the_window_with_the_left_field_empty(selected):
+    rig = Rig(word=Captured(None, selected))
+    rig.app.on_pronunciation_hotkey()
+    assert rig.opened == [""] and rig.beeps == []
+
+
+def test_forty_characters_are_still_a_word_and_so_are_several_on_one_line():
+    for selected in ("x" * 40, "  " + "x" * 40 + "\n", "Visual Studio Code"):
+        rig = Rig(word=Captured(None, selected))
+        rig.app.on_pronunciation_hotkey()
+        assert rig.opened == [selected.strip()]
+
+
+def test_a_capture_that_fails_still_opens_the_window_and_is_logged_without_the_text(caplog):
+    secret = "seg" + "redo"
+    rig = Rig()
+    rig.capture_word = lambda: (_ for _ in ()).throw(KeyError(secret))
+    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: rig.beeps.append(1),
+                  rig.record, rig.saved.append, capture_word=rig.capture_word, open_pronunciations=rig.opened.append)
+    with caplog.at_level(logging.INFO):
+        rig.app.on_pronunciation_hotkey()
+    assert rig.opened == [None] and rig.notices == [] and rig.beeps == []
+    assert "KeyError" in caplog.text and secret not in caplog.text
+
+
+def test_a_window_that_cannot_be_opened_is_logged_and_never_raised(caplog):
+    rig = Rig()
+    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
+                  rig.saved.append, capture_word=rig.capture_word,
+                  open_pronunciations=lambda word: (_ for _ in ()).throw(RuntimeError("no Tk")))
+    with caplog.at_level(logging.ERROR):
+        rig.app.on_pronunciation_hotkey()
+    assert "RuntimeError" in caplog.text
+
+
+def test_one_press_at_a_time_is_decided_across_both_shortcuts():
+    rig = Rig(capture_delay=0.1)
+    log, lock = [], threading.Lock()
+
+    def traced(name, capture):
+        def run():
+            with lock:
+                log.append((name, "in"))
+            try:
+                return capture()
+            finally:
+                with lock:
+                    log.append((name, "out"))
+        return run
+
+    rig.app._capture = traced("reading", rig.capture)
+    rig.app._capture_word = traced("word", rig.capture_word)
+    threads = [threading.Thread(target=rig.app.on_hotkey), threading.Thread(target=rig.app.on_pronunciation_hotkey)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5)
+    assert log in ([("reading", "in"), ("reading", "out"), ("word", "in"), ("word", "out")],
+                   [("word", "in"), ("word", "out"), ("reading", "in"), ("reading", "out")])
+    assert rig.opened == ["GitHub"] and [c[0] for c in rig.reader.calls] == ["start"]
+
+
+def test_the_window_is_opened_after_the_press_is_decided_so_a_reading_need_not_wait_for_it():
+    rig = Rig()
+    opening, read = threading.Event(), threading.Event()
+
+    def slow_open(word):  # the first opening waits for the window to be built
+        opening.set()
+        read.wait(5)
+
+    rig.app._open_pronunciations = slow_open
+    fixing = threading.Thread(target=rig.app.on_pronunciation_hotkey)
+    fixing.start()
+    assert opening.wait(5)
+    rig.app.on_hotkey()  # would wait the opening out if it held the press
+    read.set()
+    fixing.join(5)
+    assert [c[0] for c in rig.reader.calls] == ["start"]
 
 
 class FakeListener:
@@ -159,6 +280,58 @@ class FakeListener:
     def start(self):
         if self.error:
             raise self.error
+
+
+class FakeListeners:
+    """Makes the listeners `start_shortcuts` asks for; a combination in `taken` is refused as another program's."""
+
+    def __init__(self, taken=()):
+        self.taken = set(taken)
+        self.made = []
+
+    def __call__(self, combo, on_press):
+        from sloth.win.keys import HotkeyTaken
+
+        listener = FakeListener(HotkeyTaken(1409, "taken") if combo in self.taken else None)
+        listener.combo, listener.on_press = combo, on_press
+        self.made.append(listener)
+        return listener
+
+
+def reading():
+    pass
+
+
+def fixing():
+    pass
+
+
+def test_both_shortcuts_are_started_each_with_its_own_press_and_both_are_given_to_stop():
+    make, notices = FakeListeners(), []
+    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing)
+    assert [(listener.combo, listener.on_press) for listener in listeners] == [
+        ("ctrl+shift+space", reading), ("ctrl+alt+f", fixing)]
+    assert listeners == make.made and notices == []
+
+
+@pytest.mark.parametrize("same", ["ctrl+shift+space", "Shift + Ctrl + Space"])
+def test_when_both_settings_name_one_combination_the_reading_keeps_it_and_the_other_is_said(monkeypatch, same):
+    monkeypatch.setenv("SLOTH_LANG", "en")
+    make, notices = FakeListeners(), []
+    listeners = start_shortcuts(Settings(pronunciation_hotkey=same), make, notices.append, reading, fixing)
+    assert [(listener.combo, listener.on_press) for listener in listeners] == [("ctrl+shift+space", reading)]
+    (notice,) = notices
+    assert notice == texts.HOTKEY_SAME_AS_READING.format(hotkey=same)
+    assert same in notice and r"%APPDATA%\Sloth\config.json" in notice
+
+
+def test_a_pronunciation_shortcut_another_program_holds_is_said_and_the_reading_still_works(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
+    make, notices = FakeListeners(taken={"ctrl+alt+f"}), []
+    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing)
+    # Both are given to stop: stopping the one that never started does nothing.
+    assert [listener.combo for listener in listeners] == ["ctrl+shift+space", "ctrl+alt+f"]
+    assert notices == [texts.HOTKEY_TAKEN.format(hotkey="ctrl+alt+f")]
 
 
 def test_a_shortcut_taken_by_another_program_says_where_to_change_it(monkeypatch):
@@ -339,7 +512,7 @@ def test_failures_are_logged_without_the_text_they_were_reading(caplog):
 
     rig = Rig()
     rig.app = App(rig.settings, rig.reader, broken_capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
-                  rig.saved.append)
+                  rig.saved.append, **NO_WINDOW)
     with caplog.at_level(logging.INFO):
         rig.app.on_hotkey()
         rig.app.on_error(ValueError(f"Nothing to synthesize, {secret!r} produced no phonemes"))
@@ -353,7 +526,8 @@ def test_the_error_handler_notifies_and_never_raises(monkeypatch):
     rig = Rig()
     rig.app.on_error(GpuUnavailable("x"))
     assert rig.notices == ["Não consegui usar a placa de vídeo"]
-    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, lambda m: 1 / 0, lambda: None, rig.record, rig.saved.append)
+    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, lambda m: 1 / 0, lambda: None, rig.record,
+                  rig.saved.append, **NO_WINDOW)
     rig.app.on_error(ValueError("x"))
 
 
