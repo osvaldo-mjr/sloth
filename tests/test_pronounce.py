@@ -68,8 +68,8 @@ def test_a_word_all_in_capitals_matches_only_in_capitals():
 
 def test_any_other_word_matches_in_any_capitalisation():
     table = {"GitHub": "guit râb"}
-    assert apply_pronunciations("GitHub Github github GITHUB gitHUB GitHubs", table) == \
-        "guit râb guit râb guit râb guit râb guit râb GitHubs"
+    assert apply_pronunciations("GitHub Github github GITHUB gitHUB GitHubber", table) == \
+        "guit râb guit râb guit râb guit râb guit râb GitHubber"
 
 
 def test_a_word_in_capitals_wins_over_the_same_letters_in_another_capitalisation():
@@ -101,3 +101,52 @@ def test_a_line_of_100000_characters_with_the_shipped_table_is_prepared_in_under
         began = time.perf_counter()
         assert prepare(None, line, table)
         assert time.perf_counter() - began < 1.0
+
+
+# -- the plural ----------------------------------------------------------------------------------------------------------
+
+
+def test_a_word_is_also_found_with_an_s_and_said_with_one():
+    table = {"application": "apliqueichon"}
+    assert apply_pronunciations("application, Applications e APPLICATIONS", table) == (
+        "apliqueichon, apliqueichons e apliqueichons")
+
+
+def test_a_line_for_the_plural_itself_wins_over_the_rule():
+    table = {"application": "apliqueichon", "applications": "apliqueichões"}
+    assert apply_pronunciations("application e applications", table) == "apliqueichon e apliqueichões"
+    assert apply_pronunciations("applications", {"applications": "x", "application": "y"}) == "x"
+
+
+def test_the_plural_of_a_word_in_capitals_keeps_the_capitals_rule():
+    table = {"API": "á pê i"}
+    assert apply_pronunciations("API, APIs, apis, APIS e Apis", table) == "á pê i, á pê is, apis, APIS e Apis"
+
+
+def test_the_plural_of_an_entry_of_two_words():
+    table = {"hard drive": "rard draive"}
+    assert apply_pronunciations("um hard drive e dois hard drives", table) == "um rard draive e dois rard draives"
+
+
+def test_a_spoken_form_that_does_not_end_in_a_letter_has_no_plural():
+    table = {"etc": "etcetera,", "ok": "ok!"}
+    assert apply_pronunciations("etcs e oks e etc", table) == "etcs e oks e etcetera,"
+
+
+def test_only_an_s_is_added_and_a_word_that_ends_in_s_has_none():
+    table = {"process": "prosses", "bus": "bâs"}
+    assert apply_pronunciations("processes, process e buss", table) == "processes, prosses e buss"
+
+
+def test_a_plural_is_a_whole_word_too():
+    assert apply_pronunciations("applicationsx e xapplications", {"application": "a"}) == "applicationsx e xapplications"
+
+
+def test_the_plural_of_a_word_with_another_capitalisation_in_the_table():
+    table = {"GitHub": "guit râb"}
+    assert apply_pronunciations("GitHubs, githubs e GITHUBS", table) == "guit râbs, guit râbs e guit râbs"
+
+
+def test_the_owners_table_reads_the_plural_of_application():
+    table = {"hold": "rold", "application": "apliqueichon"}
+    assert apply_pronunciations("applications on hold", table) == "apliqueichons on rold"
