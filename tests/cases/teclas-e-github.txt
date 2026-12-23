@@ -1,0 +1,6 @@
+# GitHub and a shortcut with Ctrl, which the voice used to say "jíti ub" and spell letter by letter. Made up.
+== text
+Abra o GitHub e clique no botão. Depois use o atalho Ctrl+Shift+Espaço para ler o texto.
+== spoken
+Abra o guit râb e clique no botão. >> sentence
+Depois use o atalho contrôu+Shift+Espaço para ler o texto. >> end

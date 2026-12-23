@@ -6,4 +6,5 @@
 A reunião ficou para as 15 horas e 30 minutos, na sala 2. >> sentence
 O PC tem 16 gigabaites de ram e uma GPU com 6 gigabaites. >> sentence
 A API responde em 200 ms, e o arquivo config.json fica na pasta do usuário. >> sentence
-Atenção: o prazo é 05/01/2027! >> end
+Atenção: >> sentence
+o prazo é 05/01/2027! >> end

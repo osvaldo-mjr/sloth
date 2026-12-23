@@ -31,3 +31,14 @@ def test_the_byte_words_are_taught_as_whole_words():
     assert apply_pronunciations("um byte, 2 bytes e 1 gigabyte numa placa NVIDIA", table) == \
         "um baite, 2 baites e 1 gigabaite numa placa envídia"
     assert apply_pronunciations("bytecode e Bytes", table) == "bytecode e Bytes"
+
+
+def test_builtin_file_teaches_github_and_ctrl():
+    table = builtin_pronunciations()
+    assert {word: table.get(word) for word in ("GitHub", "Github", "github")} == dict.fromkeys(("GitHub", "Github", "github"), "guit râb")
+    assert {word: table.get(word) for word in ("Ctrl", "CTRL", "ctrl")} == dict.fromkeys(("Ctrl", "CTRL", "ctrl"), "contrôu")
+
+
+def test_ctrl_is_found_inside_a_shortcut():
+    assert apply_pronunciations("Ctrl+Shift+A", builtin_pronunciations()) == "contrôu+Shift+A"
+    assert apply_pronunciations("o Ctrlx e no github.", builtin_pronunciations()) == "o Ctrlx e no guit râb."

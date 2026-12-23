@@ -1,0 +1,15 @@
+# A label and colon opening a sentence, a colon in the middle of one, a time and a path that must not break, and a
+# line ending in a colon followed by a bullet list. Made up.
+== text
+Resumo: o servidor caiu às 15:30 na pasta C:\Users\ana. Recomendo isto: reiniciar com calma. Para resolver, faça o seguinte:
+
+- abrir o painel
+- reiniciar o serviço
+== spoken
+Resumo: >> sentence
+o servidor caiu às 15:30 na pasta C:\Users\ana. >> sentence
+Recomendo isto: >> sentence
+reiniciar com calma. >> sentence
+Para resolver, faça o seguinte: >> item
+abrir o painel >> item
+reiniciar o serviço >> end

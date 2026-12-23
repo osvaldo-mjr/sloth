@@ -8,7 +8,7 @@ b) Ctrl+Shift+A
 c) outro, que eu escolho depois</p></li></ol><p>Responde só com a letra.</p>
 == spoken
 1. Qual atalho tu preferes para o leitor? >> line
-a) Ctrl+Shift+Espaço >> line
-b) Ctrl+Shift+A >> line
+a) contrôu+Shift+Espaço >> line
+b) contrôu+Shift+A >> line
 c) outro, que eu escolho depois >> paragraph
 Responde só com a letra. >> end

@@ -92,3 +92,33 @@ def test_prepare_prefers_html_and_falls_back_to_text():
     assert prepare("<ul><li>a</li><li>b</li></ul>", "a\nb", {}) == [S("a", P.ITEM), S("b", P.END)]
     assert prepare("<style>x{}</style>", "só texto", {}) == [S("só texto", P.END)]
     assert prepare(None, "", {}) == []
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Resumo: o erro vem da função load_settings.", ["Resumo:", "o erro vem da função load_settings."]),
+    ("Atenção: o prazo é 05/01/2027!", ["Atenção:", "o prazo é 05/01/2027!"]),
+    ('Título: "Prazo renegociado"', ["Título:", '"Prazo renegociado"']),
+    ("Recomendo a b: com o emprego, a história vira prova.", ["Recomendo a b:", "com o emprego, a história vira prova."]),
+    ("Duas: uma. Três: quatro", ["Duas:", "uma.", "Três:", "quatro"]),
+    ("Hora 10 : 20 fim", ["Hora 10 :", "20 fim"]),
+])
+def test_a_colon_followed_by_a_space_and_more_text_ends_a_piece(text, expected):
+    out = segments_from_blocks([B(K.PARAGRAPH, text)], {})
+    assert [s.text for s in out] == expected
+    assert out[0].pause is P.SENTENCE
+
+
+@pytest.mark.parametrize("text", ["Às 15:30 eu saio", "Abra ftp:x agora", r"Pasta C:\pasta aqui", "valor a:b ok"])
+def test_a_colon_with_no_space_after_it_is_not_a_break(text):
+    assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, text)], {})] == [text]
+
+
+def test_a_colon_at_the_end_of_the_text_is_not_a_break():
+    assert segments_from_blocks([B(K.PARAGRAPH, "Faça isto:  ")], {}) == [S("Faça isto:", P.END)]
+
+
+def test_a_line_of_100000_characters_made_of_colons_is_prepared_in_under_a_second():
+    line = ("a: " * 40_000)[:100_000]
+    began = time.perf_counter()
+    assert prepare(None, line, {})
+    assert time.perf_counter() - began < 1.0

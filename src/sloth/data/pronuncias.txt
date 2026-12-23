@@ -18,3 +18,10 @@ gigabyte = gigabaite
 gigabytes = gigabaites
 terabyte = terabaite
 terabytes = terabaites
+# Names the voice spells or mangles: "jíti ub" and letter by letter "cê tê erre éle".
+GitHub = guit râb
+Github = guit râb
+github = guit râb
+Ctrl = contrôu
+CTRL = contrôu
+ctrl = contrôu

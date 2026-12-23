@@ -92,7 +92,7 @@ def _joined(runs: list[_Run], pause: Pause) -> _Run:
 
 # -- sentences ---------------------------------------------------------------------------------------------------
 
-_SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)\]]*\s+")
+_SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)\]]*\s+|:\s+(?=\S)")
 _OPENERS = "\"'“‘«([¿¡"
 _ABBREVIATIONS = {"sr", "sra", "dr", "dra", "prof", "pág", "nº", "vs"}
 _LAST_WORD = re.compile(r"(\w+)$")
@@ -103,9 +103,14 @@ _LOOK_BACK = 20
 
 
 def _sentences(line: str) -> list[str]:
-    """A sentence ends at . ! ? … (and a closing quote or bracket) before an uppercase letter, a digit or an opener."""
+    """A sentence ends at . ! ? … (and a closing quote or bracket) before an uppercase letter, a digit or an opener,
+    and a piece ends at a colon followed by a space and more text, whatever letter comes next."""
     sentences, start = [], 0
     for end in _SENTENCE_END.finditer(line):
+        if end.group().startswith(":"):
+            sentences.append(line[start:end.start() + 1].strip())
+            start = end.end()
+            continue
         following = line[end.end():end.end() + 1]
         if not (following.isupper() or following.isdigit() or (following and following in _OPENERS)):
             continue
