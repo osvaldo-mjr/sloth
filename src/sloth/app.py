@@ -1,6 +1,6 @@
-"""The wiring of the program and the decision a press of either shortcut takes: for the reading's, stop, or capture,
+"""The wiring of the program and the decision a press of each shortcut takes: for the reading's, stop, or capture,
 prepare and read; for the pronunciation shortcut's, capture the selected word and open the pronunciations window on
-it."""
+it; for the pause shortcut's, pause the reading or go on with it."""
 
 from __future__ import annotations
 
@@ -164,7 +164,7 @@ class App:
         self._save = save
         self._capture_word = capture_word
         self._open_pronunciations = open_pronunciations
-        self._press = threading.Lock()  # one press of either shortcut is decided at a time, from the stop to the start
+        self._press = threading.Lock()  # one press of any shortcut is decided at a time, from the stop to the start
 
     def on_hotkey(self) -> None:
         with self._press:
@@ -208,6 +208,15 @@ class App:
             self._open_pronunciations(word)
         except Exception as error:
             _log.error("the pronunciations window could not be opened\n%s", logfile.trace(error))
+
+    def on_pause_hotkey(self) -> None:
+        """Pauses the reading, or goes on with a paused one. With nothing being read nothing happens: no tone, no
+        notice. Nothing is captured, so the keys need not be let go first."""
+        with self._press:
+            if self._reader.paused:
+                self._reader.go_on()
+            elif self._reader.reading:
+                self._reader.pause()
 
     def on_error(self, error: Exception) -> None:
         """Called by the reader on its own thread: logs the error without its message, which may quote the text being
@@ -266,19 +275,24 @@ def start_listener(listener, notify: Callable[[str], None], hotkey: str) -> None
 
 
 def start_shortcuts(settings: Settings, make_listener, notify: Callable[[str], None], on_reading: Callable[[], None],
-                    on_pronunciation: Callable[[], None]) -> list:
-    """Both shortcuts, each started with `start_listener`; the listeners to stop when the program ends. When the two
-    settings name one combination the reading keeps it, and the pronunciation shortcut is said and not started."""
+                    on_pronunciation: Callable[[], None], on_pause: Callable[[], None]) -> list:
+    """The reading's, the pronunciation and the pause shortcuts, in that order, each started with `start_listener`;
+    the listeners to stop when the program ends. A setting that names the combination of one before it is said and not
+    started: the earlier one keeps it."""
     from sloth.win.keys import parse_combo
 
-    listeners = [make_listener(settings.hotkey, on_reading)]
-    start_listener(listeners[0], notify, settings.hotkey)
-    if parse_combo(settings.pronunciation_hotkey) == parse_combo(settings.hotkey):
-        _log.warning("the pronunciation shortcut %s is the reading's; it is not started", settings.pronunciation_hotkey)
-        notify(texts.HOTKEY_SAME_AS_READING.format(hotkey=settings.pronunciation_hotkey))
-        return listeners
-    listeners.append(make_listener(settings.pronunciation_hotkey, on_pronunciation))
-    start_listener(listeners[1], notify, settings.pronunciation_hotkey)
+    listeners = []
+    kept: dict[tuple[int, int], str] = {}  # each combination started so far, and the setting that has it
+    for name, on_press in (("hotkey", on_reading), ("pronunciation_hotkey", on_pronunciation),
+                           ("pause_hotkey", on_pause)):
+        combo = getattr(settings, name)
+        other = kept.setdefault(parse_combo(combo), name)
+        if other != name:
+            _log.warning("the shortcut %s of %s is %s's; it is not started", combo, name, other)
+            notify(texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey=combo, setting=name, other=other))
+            continue
+        listeners.append(make_listener(combo, on_press))
+        start_listener(listeners[-1], notify, combo)
     return listeners
 
 
@@ -321,7 +335,7 @@ def main() -> int:
 
 
 def _start(tray) -> Callable[[], None]:
-    """Everything between the tray and its loop: settings, voice, reader, pronunciations window, menu and the two
+    """Everything between the tray and its loop: settings, voice, reader, pronunciations window, menu and the
     shortcuts. Returns what stops them."""
     from sloth.config import load_settings, save_setting, write_defaults
     from sloth.last_reading import drop_if_not_kept, write_last_reading
@@ -378,7 +392,8 @@ def _start(tray) -> Callable[[], None]:
     ))
 
     reader.warm_up()
-    listeners = start_shortcuts(settings, HotkeyListener, tray.notify, app.on_hotkey, app.on_pronunciation_hotkey)
+    listeners = start_shortcuts(settings, HotkeyListener, tray.notify, app.on_hotkey, app.on_pronunciation_hotkey,
+                                app.on_pause_hotkey)
 
     def stop() -> None:
         window.stop()

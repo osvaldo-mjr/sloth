@@ -1,5 +1,5 @@
-"""The two shortcuts' decisions and how they are started, the pronunciation table, the error notices, the short tone,
-and the start-up's guards, all against fakes."""
+"""The shortcuts' decisions and how they are started, the pronunciation table, the error notices, the short tone, and
+the start-up's guards, all against fakes."""
 
 import logging
 import os
@@ -19,16 +19,25 @@ from sloth.voice.engine import GpuUnavailable, ModelMissing
 class FakeReader:
     def __init__(self):
         self.reading = False
+        self.paused = False
         self.calls = []
         self.voice = None
 
     def start(self, segments, speed):
         self.calls.append(("start", list(segments), speed))
-        self.reading = True
+        self.reading, self.paused = True, False
 
     def stop(self):
         self.calls.append(("stop",))
-        self.reading = False
+        self.reading = self.paused = False
+
+    def pause(self):
+        self.calls.append(("pause",))
+        self.paused = self.reading
+
+    def go_on(self):
+        self.calls.append(("go on",))
+        self.paused = False
 
     def set_voice(self, voice):
         self.voice = voice
@@ -228,7 +237,7 @@ def test_a_window_that_cannot_be_opened_is_logged_and_never_raised(caplog):
     assert "RuntimeError" in caplog.text
 
 
-def test_one_press_at_a_time_is_decided_across_both_shortcuts():
+def test_one_press_at_a_time_is_decided_across_the_reading_and_the_pronunciation_shortcuts():
     rig = Rig(capture_delay=0.1)
     log, lock = [], threading.Lock()
 
@@ -273,6 +282,78 @@ def test_the_window_is_opened_after_the_press_is_decided_so_a_reading_need_not_w
     assert [c[0] for c in rig.reader.calls] == ["start"]
 
 
+# The pause shortcut.
+
+def test_the_pause_shortcut_pauses_a_reading_and_goes_on_with_a_paused_one():
+    rig = Rig()
+    rig.app.on_hotkey()
+    rig.app.on_pause_hotkey()
+    assert rig.reader.paused and rig.reader.reading
+    rig.app.on_pause_hotkey()
+    assert [c[0] for c in rig.reader.calls] == ["start", "pause", "go on"] and not rig.reader.paused
+    assert rig.beeps == [] and rig.notices == [] and len(rig.records) == 1  # nothing captured, nothing written again
+
+
+def test_the_pause_shortcut_with_nothing_being_read_does_nothing_at_all():
+    rig = Rig()
+    rig.app._capture = rig.app._capture_word = lambda: pytest.fail("a pause captures nothing")
+    rig.app.on_pause_hotkey()
+    assert rig.reader.calls == [] and rig.beeps == [] and rig.notices == [] and rig.opened == []
+
+
+def test_the_reading_shortcut_stops_a_paused_reading_for_good():
+    rig = Rig()
+    rig.app.on_hotkey()
+    rig.app.on_pause_hotkey()
+    rig.app.on_hotkey()
+    assert [c[0] for c in rig.reader.calls] == ["start", "pause", "stop"] and not rig.reader.reading
+
+
+def test_two_pause_presses_at_once_are_decided_one_at_a_time():
+    rig = Rig()
+    rig.app.on_hotkey()
+    log, lock = [], threading.Lock()
+    pause, go_on = rig.reader.pause, rig.reader.go_on
+
+    def traced(name, action):
+        def run():
+            with lock:
+                log.append((name, "in"))
+            time.sleep(0.05)  # widens the window a second press would slip into without the press lock
+            action()
+            with lock:
+                log.append((name, "out"))
+        return run
+
+    rig.reader.pause, rig.reader.go_on = traced("pause", pause), traced("go on", go_on)
+    threads = [threading.Thread(target=rig.app.on_pause_hotkey) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5)
+    assert log == [("pause", "in"), ("pause", "out"), ("go on", "in"), ("go on", "out")]
+    assert not rig.reader.paused and rig.reader.reading
+
+
+def test_a_pause_press_waits_for_a_reading_press_being_decided():
+    rig = Rig(capture_delay=0.1)
+    reading = threading.Thread(target=rig.app.on_hotkey)
+    reading.start()
+    assert wait_until(lambda: rig.app._press.locked())
+    rig.app.on_pause_hotkey()  # decided once the reading has started, so it pauses it
+    reading.join(5)
+    assert [c[0] for c in rig.reader.calls] == ["start", "pause"]
+
+
+def wait_until(condition, timeout=2.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.002)
+    return False
+
+
 class FakeListener:
     def __init__(self, error=None):
         self.error = error
@@ -306,31 +387,64 @@ def fixing():
     pass
 
 
-def test_both_shortcuts_are_started_each_with_its_own_press_and_both_are_given_to_stop():
+def pausing():
+    pass
+
+
+def test_every_shortcut_is_started_each_with_its_own_press_and_all_are_given_to_stop():
     make, notices = FakeListeners(), []
-    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing)
+    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing, pausing)
     assert [(listener.combo, listener.on_press) for listener in listeners] == [
-        ("ctrl+shift+space", reading), ("ctrl+alt+f", fixing)]
+        ("ctrl+shift+space", reading), ("ctrl+alt+f", fixing), ("ctrl+alt+p", pausing)]
     assert listeners == make.made and notices == []
 
 
 @pytest.mark.parametrize("same", ["ctrl+shift+space", "Shift + Ctrl + Space"])
-def test_when_both_settings_name_one_combination_the_reading_keeps_it_and_the_other_is_said(monkeypatch, same):
+def test_when_two_settings_name_one_combination_the_reading_keeps_it_and_the_other_is_said(monkeypatch, same):
     monkeypatch.setenv("SLOTH_LANG", "en")
     make, notices = FakeListeners(), []
-    listeners = start_shortcuts(Settings(pronunciation_hotkey=same), make, notices.append, reading, fixing)
-    assert [(listener.combo, listener.on_press) for listener in listeners] == [("ctrl+shift+space", reading)]
+    listeners = start_shortcuts(Settings(pronunciation_hotkey=same), make, notices.append, reading, fixing, pausing)
+    assert [(listener.combo, listener.on_press) for listener in listeners] == [
+        ("ctrl+shift+space", reading), ("ctrl+alt+p", pausing)]
     (notice,) = notices
-    assert notice == texts.HOTKEY_SAME_AS_READING.format(hotkey=same)
+    assert notice == texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey=same, setting="pronunciation_hotkey", other="hotkey")
     assert same in notice and r"%APPDATA%\Sloth\config.json" in notice
+
+
+@pytest.mark.parametrize("language", ["pt", "en"])
+@pytest.mark.parametrize("earlier", ["hotkey", "pronunciation_hotkey"])
+def test_a_pause_shortcut_that_is_an_earlier_ones_is_said_and_not_started(monkeypatch, language, earlier):
+    monkeypatch.setenv("SLOTH_LANG", language)
+    settings = Settings()
+    settings.pause_hotkey = getattr(settings, earlier)
+    make, notices = FakeListeners(), []
+    listeners = start_shortcuts(settings, make, notices.append, reading, fixing, pausing)
+    assert [listener.on_press for listener in listeners] == [reading, fixing]
+    (notice,) = notices
+    assert notice == texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey=settings.pause_hotkey, setting="pause_hotkey",
+                                                         other=earlier)
+    assert "pause_hotkey" in notice and earlier in notice and r"%APPDATA%\Sloth\config.json" in notice
+    # The balloon's text is a field of 256 characters, its end mark included; a longer notice raises and is not shown.
+    assert len(notice) < 256
+
+
+def test_when_all_three_name_one_combination_only_the_reading_has_it_and_each_other_is_said(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
+    settings = Settings(pronunciation_hotkey="ctrl+shift+space", pause_hotkey="Ctrl+Shift+Space")
+    make, notices = FakeListeners(), []
+    listeners = start_shortcuts(settings, make, notices.append, reading, fixing, pausing)
+    assert [listener.on_press for listener in listeners] == [reading]
+    assert notices == [
+        texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey="ctrl+shift+space", setting="pronunciation_hotkey", other="hotkey"),
+        texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey="Ctrl+Shift+Space", setting="pause_hotkey", other="hotkey")]
 
 
 def test_a_pronunciation_shortcut_another_program_holds_is_said_and_the_reading_still_works(monkeypatch):
     monkeypatch.setenv("SLOTH_LANG", "pt")
     make, notices = FakeListeners(taken={"ctrl+alt+f"}), []
-    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing)
-    # Both are given to stop: stopping the one that never started does nothing.
-    assert [listener.combo for listener in listeners] == ["ctrl+shift+space", "ctrl+alt+f"]
+    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing, pausing)
+    # All are given to stop: stopping the one that never started does nothing.
+    assert [listener.combo for listener in listeners] == ["ctrl+shift+space", "ctrl+alt+f", "ctrl+alt+p"]
     assert notices == [texts.HOTKEY_TAKEN.format(hotkey="ctrl+alt+f")]
 
 

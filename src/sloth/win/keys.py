@@ -39,9 +39,9 @@ _CHORDS = {
 }
 _RELEASE_STEP = 0.01  # seconds between looks at the keyboard while waiting for the shortcut to be let go
 _THREAD_TIMEOUT = 5.0  # seconds start and stop wait for the listener's thread before saying so and going on
-# Each listener's own registration id. Two listeners live in one process (the reading's and the pronunciations'), each
-# on its thread with no window, and with one id for both, which registration UnregisterHotKey(NULL, id) gives back would
-# rest on how Windows pairs a thread with a NULL window's ids. Applications may use 0x0000 to 0xBFFF.
+# Each listener's own registration id. One listener per shortcut lives in one process, each on its thread with no
+# window, and with one id for all, which registration UnregisterHotKey(NULL, id) gives back would rest on how Windows
+# pairs a thread with a NULL window's ids. Applications may use 0x0000 to 0xBFFF.
 _hotkey_ids = itertools.count(1)
 
 
