@@ -15,7 +15,7 @@ from sloth import logfile, paths, texts
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.speech import prepare
-from sloth.speech.pronounce import builtin_pronunciations, parse_pronunciations
+from sloth.speech.pronounce import builtin_pronunciations, merge_pronunciations, parse_pronunciations
 from sloth.speech.segments import Segment
 from sloth.voice.engine import SAMPLE_RATE, ModelMissing, is_card_failure
 
@@ -23,8 +23,9 @@ _log = logging.getLogger(__name__)
 
 
 class PronunciationTable:
-    """The built-in table updated with the owner's file, which is read again whenever it changed on disk. A file that
-    cannot be read is said with `notify` once per change of it, since it is read only when it changed."""
+    """The built-in table with the owner's file over it, word by word (`merge_pronunciations`), read again whenever it
+    changed on disk. A file that cannot be read is said with `notify` once per change of it, since it is read only
+    when it changed."""
 
     def __init__(self, user_file: Path, notify: Callable[[str], None] = lambda message: None) -> None:
         self._file = user_file
@@ -44,7 +45,8 @@ class PronunciationTable:
             table = dict(self._builtin)
             if stamp is not None:
                 try:
-                    table.update(parse_pronunciations(self._file.read_text(encoding="utf-8-sig")))
+                    table = merge_pronunciations(
+                        self._builtin, parse_pronunciations(self._file.read_text(encoding="utf-8-sig")))
                 except (OSError, ValueError):
                     _log.warning("the pronunciation file could not be read", exc_info=True)
                     try:

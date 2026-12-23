@@ -1,10 +1,9 @@
-# Pronunciations that ship with Sloth: one "written = spoken" per line, whole words, case-sensitive.
+# Pronunciations that ship with Sloth: one "written = spoken" per line, whole words.
+# A word written all in capitals matches only in capitals (RAM, not "ram"); any other matches in any capitalisation.
 # The spoken side is a first guess. The owner picks the final spelling by ear, listening to the voice say it.
 # The owner's own file in %APPDATA%\Sloth\pronuncias.txt wins over this one.
 RAM = ram
-NVIDIA = envídia
 Nvidia = envídia
-nvidia = envídia
 # Byte words with "ai": the voice reads "gigabytes" as "gigabítis" and "gigabaites" right.
 byte = baite
 bytes = baites
@@ -20,8 +19,4 @@ terabyte = terabaite
 terabytes = terabaites
 # Names the voice spells or mangles: "jíti ub" and letter by letter "cê tê erre éle".
 GitHub = guit râb
-Github = guit râb
-github = guit râb
 Ctrl = contrôu
-CTRL = contrôu
-ctrl = contrôu

@@ -258,6 +258,16 @@ def test_owner_lines_win_over_the_built_in_table(tmp_path):
     assert PronunciationTable(path)()[word] == "meu jeito"
 
 
+def test_the_owners_word_replaces_the_shipped_word_in_another_capitalisation(tmp_path):
+    from sloth.speech.pronounce import apply_pronunciations
+
+    path = tmp_path / "p.txt"
+    path.write_text("github = guit rabe\n", encoding="utf-8")
+    table = PronunciationTable(path)()
+    assert "GitHub" not in table and table["github"] == "guit rabe"
+    assert apply_pronunciations("o GitHub", table) == "o guit rabe"
+
+
 def test_unreadable_pronunciation_file_means_the_built_in_table(tmp_path):
     path = tmp_path / "p.txt"
     path.write_bytes(b"\xff\xfe\x00 = \xff\n")
