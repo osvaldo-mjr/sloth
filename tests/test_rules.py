@@ -1,5 +1,7 @@
 """Pins what `clean` leaves of one piece of text: one assertion per case a listener would notice."""
 
+import time
+
 import pytest
 
 from sloth.speech.rules import clean
@@ -89,6 +91,83 @@ def test_a_time_is_said_in_hours_and_minutes(written, spoken):
 @pytest.mark.parametrize("text", ["15horas", "3h2", "H2O", "25h", "10h75", "h30", "15H30", "1.5h", "15h30m", "abc15h"])
 def test_what_only_looks_like_a_time_is_left_alone(text):
     assert clean(text) == text
+
+
+@pytest.mark.parametrize("written, spoken", [
+    # the owner's report: "dólar nove vírgula zero zero zero"
+    ("$9,000", "9000 dólares"), ("$9.000", "9000 dólares"), ("$1,234,567", "1234567 dólares"),
+    ("$1.234.567", "1234567 dólares"), ("$1", "1 dólar"), ("$ 5", "5 dólares"), ("$0", "0 dólares"),
+    ("R$ 1,00", "1 real"), ("R$1,00", "1 real"), ("R$ 9.000,00", "9000 reais"), ("R$ 1.234,56", "1234 reais e 56 centavos"),
+    ("R$\u00a050", "50 reais"), ("$9,000.50", "9000 dólares e 50 centavos"), ("$1.01", "1 dólar e 1 centavo"),
+    ("$0.50", "50 centavos"), ("$0,01", "1 centavo"), ("$9.5", "9 dólares e 50 centavos"), ("$1,5", "1 dólar e 50 centavos"),
+    ("US$ 100", "100 dólares"), ("US$100", "100 dólares"), ("U$ 100", "100 dólares"), ("USD 100", "100 dólares"),
+    ("BRL 30", "30 reais"), ("EUR 20", "20 euros"), ("GBP 5", "cinco libras"),
+    ("9,000 USD", "9000 dólares"), ("9.000 BRL", "9000 reais"), ("20 EUR", "20 euros"), ("5 GBP", "cinco libras"),
+    ("€ 20", "20 euros"), ("€20", "20 euros"), ("20€", "20 euros"), ("20 €", "20 euros"), ("€1", "1 euro"),
+    ("1.234,56 €", "1234 euros e 56 centavos"), ("$1000000", "1000000 de dólares"), ("$1,000,000", "1000000 de dólares"),
+    ("$1,200,000", "1200000 dólares"), ("**$9,000**", "9000 dólares"),
+])
+def test_an_amount_of_money_is_said_as_a_number_and_its_currency(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("$9k", "9 mil dólares"), ("$9K", "9 mil dólares"), ("$9 mil", "9 mil dólares"), ("$9 thousand", "9 mil dólares"),
+    ("$1k", "mil dólares"), ("R$ 1 mil", "mil reais"), ("$1.5k", "1,5 mil dólares"),
+    ("$2.5M", "2,5 milhões de dólares"), ("$2.5 million", "2,5 milhões de dólares"),
+    ("US$ 2,5 milhões", "2,5 milhões de dólares"), ("$2.50M", "2,5 milhões de dólares"), ("$2.0M", "2 milhões de dólares"),
+    ("$1M", "1 milhão de dólares"), ("R$ 1 milhão", "1 milhão de reais"), ("R$ 2 mi", "2 milhões de reais"),
+    ("$3B", "3 bilhões de dólares"), ("$3bn", "3 bilhões de dólares"), ("$3 billion", "3 bilhões de dólares"),
+    ("R$ 3 bilhões", "3 bilhões de reais"), ("R$ 3 bi", "3 bilhões de reais"), ("$1 billion", "1 bilhão de dólares"),
+    ("$2T", "2 trilhões de dólares"), ("$1 trillion", "1 trilhão de dólares"), ("R$ 4 trilhões", "4 trilhões de reais"),
+    ("€2M", "2 milhões de euros"), ("2 milhões EUR", "2 milhões de euros"), ("$1,500M", "1500 milhões de dólares"),
+])
+def test_a_magnitude_after_an_amount_is_said_before_its_currency(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("written, spoken", [
+    # "libra" is feminine and the voice reads every digit as masculine ("dois libras"), so pounds are written out.
+    ("£5", "cinco libras"), ("£1", "uma libra"), ("£2", "duas libras"), ("£21", "vinte e uma libras"),
+    ("£12", "doze libras"), ("£14", "quatorze libras"), ("£100", "cem libras"), ("£101", "cento e uma libras"),
+    ("£200", "duzentas libras"), ("£1,000", "mil libras"), ("£1,500", "mil e quinhentas libras"),
+    ("£1,234", "mil duzentas e trinta e quatro libras"), ("£2,000", "duas mil libras"),
+    ("£22,222", "vinte e duas mil duzentas e vinte e duas libras"), ("£1.50", "uma libra e 50 centavos"),
+    ("£0.50", "50 centavos"), ("£2k", "duas mil libras"), ("£1k", "mil libras"), ("£2.5k", "2,5 mil libras"),
+    ("£2M", "2 milhões de libras"), ("£1,000,000", "1000000 de libras"),
+])
+def test_pounds_are_said_in_the_feminine(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("$5-$10", "5 dólares-10 dólares"), ("$5 e $10", "5 dólares e 10 dólares"),
+    ("de R$ 1.000 a R$ 2.000,50.", "de 1000 reais a 2000 reais e 50 centavos."),
+    ("$9,000, $2.5M e 50€", "9000 dólares, 2,5 milhões de dólares e 50 euros"),
+    ("custa $9,000. Depois", "custa 9000 dólares. Depois"), ("($9,000)", "(9000 dólares)"),
+    ("$9 milhas", "9 dólares milhas"),
+    ("$5 por 2 GB, às 15h30", "5 dólares por 2 gigabaites, às 15 horas e 30 minutos"),
+])
+def test_each_amount_in_a_range_or_a_list_is_said_on_its_own(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("text", [
+    "$HOME", "echo $x", "o $ sozinho", "custa $ e pronto", "pague $$ x", "9,000", "9.000", "1,5", "A$5", "C$ 10", "x$5", "$9,000abc",
+    "$1,234.567", "$1.234,567", "$1,23,456", "$1234,567", "$0.125", "9,000 dólares", "20 €uros", "5USDT", "2 mil",
+    "o R$", "R$ x", "USD", "a USD b", "USDA 5", "$1234567890123456",
+])
+def test_what_is_not_an_amount_of_money_is_left_alone(text):
+    assert clean(text) == text
+
+
+@pytest.mark.parametrize("unit", ["$9,000 ", "$", "R$ 1.234,56 ", "1 ", "1,", "9 9 USD ", "$1" + "," * 3,
+                                  "$" + "9" * 99_999, "9" * 99_996 + " USD", "$" + "9,000" * 20_000])
+def test_a_line_of_100000_characters_of_money_is_cleaned_in_under_a_second(unit):
+    line = (unit * (100_000 // len(unit) + 1))[:100_000]
+    began = time.perf_counter()
+    clean(line)
+    assert time.perf_counter() - began < 1.0
 
 
 def test_what_has_nothing_to_say_is_empty():

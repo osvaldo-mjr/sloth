@@ -1,11 +1,13 @@
 """Cleans one piece of text: takes out what a listener should not hear, writes out in words the few written forms the
-voice would misread (a size after a number, a time like 15h30), and leaves the rest as it was written.
+voice would misread (an amount of money, a size after a number, a time like 15h30), and leaves the rest as it was
+written.
 
 `clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
 """
 
 import re
 import unicodedata
+from typing import NamedTuple
 
 # -- what counts as an emoji, a decoration or an arrow ------------------------------------------------------------
 # The one place that decides it, by Unicode ranges. There is no emoji library on purpose: these ranges are the
@@ -130,9 +132,140 @@ def _collapse_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
-# Both rules below run on collapsed text, so "one space" also covers the no-break space a browser copies, and both
-# start a number only where no letter, digit or decimal separator stands before it: a number begins there once.
+# The rules below run on collapsed text, so "one space" also covers the no-break space a browser copies, and each
+# starts a number only where no letter, digit or decimal separator stands before it: a number begins there once.
 _NUMBER_START = r"(?<![\w.,])"
+
+# -- an amount of money ---------------------------------------------------------------------------------------------
+# `$9,000` is not "dólar nove vírgula zero zero zero": an amount is said as a person says it, the number first and the
+# currency's name after it. It runs before the size and time rules, which reshape a number, and after the markdown and
+# address steps, so `**$9,000**` has lost its asterisks and a `$` inside an address has gone with the address.
+
+
+class _Currency(NamedTuple):
+    one: str
+    many: str
+    feminine: bool = False
+
+
+_DOLLAR, _REAL, _EURO = _Currency("dólar", "dólares"), _Currency("real", "reais"), _Currency("euro", "euros")
+_POUND = _Currency("libra", "libras", feminine=True)
+_SIGN_BEFORE = {"US$": _DOLLAR, "U$": _DOLLAR, "$": _DOLLAR, "USD": _DOLLAR, "R$": _REAL, "BRL": _REAL,
+                "€": _EURO, "EUR": _EURO, "£": _POUND, "GBP": _POUND}
+_SIGN_AFTER = {sign: currency for sign, currency in _SIGN_BEFORE.items() if sign == "€" or sign.isalpha()}
+
+_THOUSAND, _MILLION = ("mil", "mil"), ("milhão", "milhões")
+_BILLION, _TRILLION = ("bilhão", "bilhões"), ("trilhão", "trilhões")
+_MAGNITUDE_LETTER = {"k": _THOUSAND, "K": _THOUSAND, "m": _MILLION, "M": _MILLION, "MM": _MILLION,
+                     "b": _BILLION, "B": _BILLION, "T": _TRILLION}  # glued to the number: `$9k`, `$2.5M`
+_MAGNITUDE_WORD = {  # glued or after one space, in any capitalisation: `$9 mil`, `R$ 3 bi`, `$2.5 Million`
+    "mil": _THOUSAND, "thousand": _THOUSAND,
+    **dict.fromkeys(("mi", "mn", "million", "millions", "milhão", "milhões", "milhao", "milhoes"), _MILLION),
+    **dict.fromkeys(("bi", "bn", "billion", "billions", "bilhão", "bilhões", "bilhao", "bilhoes"), _BILLION),
+    **dict.fromkeys(("tri", "tn", "trillion", "trillions", "trilhão", "trilhões", "trilhao", "trilhoes"), _TRILLION),
+}
+
+
+def _alternatives(written) -> str:
+    return "|".join(re.escape(w) for w in sorted(written, key=len, reverse=True))
+
+
+# Atomic, so a number that turns out not to end a word (`$9,000abc`) is left whole rather than retried shorter.
+_AMOUNT_NUMBER = r"(?P<number>(?>\d+(?:[.,]\d+)*))"
+_AMOUNT_MAGNITUDE = (rf"(?:(?P<letter>{_alternatives(_MAGNITUDE_LETTER)})"
+                     rf"|(?i: ?(?P<word>{_alternatives(_MAGNITUDE_WORD)})))?")
+# A sign before its number (`$9,000`, `R$ 9.000,00`), or `€` or a code after it (`50€`, `9,000 USD`). No letter and
+# no other `$` touches the sign, so `A$5` and `C$ 10`, which are other dollars, are left as written.
+_AMOUNT_SIGN_FIRST = re.compile(
+    rf"(?<![\w$])(?P<sign>{_alternatives(_SIGN_BEFORE)}) ?{_AMOUNT_NUMBER}{_AMOUNT_MAGNITUDE}(?!\w)")
+_AMOUNT_SIGN_LAST = re.compile(
+    rf"{_NUMBER_START}{_AMOUNT_NUMBER}{_AMOUNT_MAGNITUDE} ?(?P<sign>{_alternatives(_SIGN_AFTER)})(?!\w)")
+_SEPARATOR = re.compile(r"[.,]")
+
+
+def _amount_value(written: str) -> tuple[int, str] | None:
+    """`9,000.50` and `9.000,50` are (9000, "50"): a last separator followed by one or two digits begins the decimals,
+    and every other separator is followed by three digits and is the same one, in either style. None when the groups
+    do not agree (`1,234.567`, `1,23,456`, `0.125`), which leaves the amount as it was written. So does a number of
+    more than 15 digits, which is no amount anybody says, and which Python would refuse to turn into an integer once it
+    passed 4300."""
+    whole, decimals, decimal_mark = written, "", None
+    last = max(written.rfind("."), written.rfind(","))
+    if last != -1 and len(written) - last - 1 <= 2:
+        whole, decimals, decimal_mark = written[:last], written[last + 1:], written[last]
+    groups = _SEPARATOR.split(whole)
+    if len(groups) > 1:
+        marks = set(_SEPARATOR.findall(whole))
+        if (len(marks) != 1 or decimal_mark in marks or not 1 <= len(groups[0]) <= 3 or groups[0][0] == "0"
+                or any(len(group) != 3 for group in groups[1:])):
+            return None
+    digits = "".join(groups)
+    return (int(digits), decimals) if len(digits) <= 15 else None
+
+
+_FEMININE_UNITS = ("zero", "uma", "duas", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze",
+                   "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove")
+_TENS = ("", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa")
+_FEMININE_HUNDREDS = ("", "cento", "duzentas", "trezentas", "quatrocentas", "quinhentas", "seiscentas", "setecentas",
+                      "oitocentas", "novecentas")
+
+
+def _feminine_below_thousand(number: int) -> str:
+    if number == 100:
+        return "cem"
+    hundreds, rest = divmod(number, 100)
+    tens, units = divmod(rest, 10) if rest >= 20 else (0, rest)
+    return " e ".join(word for word in (_FEMININE_HUNDREDS[hundreds], _TENS[tens], _FEMININE_UNITS[units] if units
+                                        else "") if word)
+
+
+def _count(number: int, currency: _Currency) -> str:
+    """The number as the voice should read it before `currency`. The voice reads every digit in the masculine ("dois
+    libras", "duzentos libras"), so before a feminine currency a number below a million is written out in words;
+    above it the millions are masculine anyway, and the rest is left in digits."""
+    if not currency.feminine or not 0 < number < 1_000_000:
+        return str(number)
+    thousands, rest = divmod(number, 1000)
+    said = [] if not thousands else ["mil" if thousands == 1 else f"{_feminine_below_thousand(thousands)} mil"]
+    if rest:
+        said.append(_feminine_below_thousand(rest))
+    return (" e " if thousands and rest and (rest < 100 or rest % 100 == 0) else " ").join(said)
+
+
+def _units_and_cents(whole: int, cents: int, currency: _Currency) -> str:
+    said = []
+    if whole or not cents:
+        de = " de" if whole >= 1_000_000 and whole % 1_000_000 == 0 else ""  # "um milhão de dólares"
+        said.append(f"{_count(whole, currency)}{de} {currency.one if whole == 1 else currency.many}")
+    if cents:
+        said.append(f"{cents} {'centavo' if cents == 1 else 'centavos'}")
+    return " e ".join(said)
+
+
+def _scaled(whole: int, decimals: str, magnitude: tuple[str, str], currency: _Currency) -> str:
+    """With a magnitude the decimals are a fraction, written the Portuguese way, and not cents: `$2.5M` is "2,5 milhões
+    de dólares". Only "mil" is not a noun, so only before it does the number agree with a feminine currency."""
+    exactly_one = whole == 1 and not decimals
+    number = f"{whole},{decimals}" if decimals else _count(whole, currency) if magnitude is _THOUSAND else str(whole)
+    if magnitude is _THOUSAND:
+        return f"{'' if exactly_one else number + ' '}mil {currency.many}"
+    return f"{number} {magnitude[0] if exactly_one else magnitude[1]} de {currency.many}"
+
+
+def _amount_in_words(match: re.Match) -> str:
+    value = _amount_value(match["number"])
+    if value is None:
+        return match.group()
+    whole, decimals = value
+    currency = _SIGN_BEFORE[match["sign"]]
+    if match["letter"] or match["word"]:
+        magnitude = _MAGNITUDE_LETTER[match["letter"]] if match["letter"] else _MAGNITUDE_WORD[match["word"].lower()]
+        return _scaled(whole, decimals.rstrip("0"), magnitude, currency)
+    return _units_and_cents(whole, int(decimals.ljust(2, "0")) if decimals else 0, currency)
+
+
+def _amounts_to_words(text: str) -> str:
+    return _AMOUNT_SIGN_LAST.sub(_amount_in_words, _AMOUNT_SIGN_FIRST.sub(_amount_in_words, text))
 
 # A size after a number: `2 GB` is not "dois gê bê". Spelled with "ai" on purpose: the voice's phonemizer says
 # "gigabytes" as "gigabítis" and "gigabaites" right.
@@ -179,6 +312,7 @@ _STEPS = (
     _addresses_to_hosts,
     _drop_symbol_runs,
     _collapse_whitespace,
+    _amounts_to_words,
     _sizes_to_words,
     _times_to_words,
     _nothing_to_say,

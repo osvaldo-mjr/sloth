@@ -1,0 +1,10 @@
+# An answer about prices, as an assistant writes it: dollars in the English style, reais with cents, an amount with a
+# magnitude letter and one with a magnitude word, euros after their number, and a shell variable that is not money.
+== text
+💰 **Resumo dos custos:** o notebook custa $9,000 nos Estados Unidos e R$ 52.349,90 aqui. A empresa levantou $2.5M na última rodada e já vale US$ 3 bilhões. A assinatura sai por 50€ por mês. Para instalar, rode o script na pasta $HOME e confira o resultado.
+== spoken
+Resumo dos custos: >> sentence
+o notebook custa 9000 dólares nos Estados Unidos e 52349 reais e 90 centavos aqui. >> sentence
+A empresa levantou 2,5 milhões de dólares na última rodada e já vale 3 bilhões de dólares. >> sentence
+A assinatura sai por 50 euros por mês. >> sentence
+Para instalar, rode o script na pasta $HOME e confira o resultado. >> end
