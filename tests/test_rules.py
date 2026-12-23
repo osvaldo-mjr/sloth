@@ -64,7 +64,7 @@ def test_symbols_inside_words_and_maths_stay():
     ("1.7 GB", "1 ponto 7 gigabaites"), ("2.5 GB", "2 ponto 5 gigabaites"), ("2.1 GB", "2 ponto 1 gigabaites"),
     ("2.5GB", "2 ponto 5 gigabaites"), ("1,0 GB", "1,0 gigabaites"), ("512 KB", "512 quilobaites"),
     ("64 kB", "64 quilobaites"), ("1 MB", "1 megabaite"), ("300 MB", "300 megabaites"), ("2 TB", "2 terabaites"),
-    ("1.000 GB", "1000 gigabaites"), ("10,000 MB", "10000 megabaites"), ("2\u00a0GB", "2 gigabaites"), ("**2 GB**", "2 gigabaites"),
+    ("1.000 GB", "1000 gigabaites"), ("10.000 MB", "10000 megabaites"), ("10,000 MB", "10,000 megabaites"), ("2\u00a0GB", "2 gigabaites"), ("**2 GB**", "2 gigabaites"),
     ("cerca de 2 GB livres.", "cerca de 2 gigabaites livres."), ("6 GB, 8 GB e 12GB", "6 gigabaites, 8 gigabaites e 12 gigabaites"),
 ])
 def test_a_size_after_a_number_is_said_as_a_word(written, spoken):
@@ -158,7 +158,7 @@ def test_what_only_looks_like_a_date_is_left_alone(text):
     ("$2.5M", "2,5 milhões de dólares"),  # money keeps its own reading
     ("2.5 GB", "2 ponto 5 gigabaites"),  # a size with a decimal
     ("15h30", "15 horas e 30 minutos"),  # untouched by the colon rule
-    ("Em 05.01.2027 às 9:30 PM, 2.5 GB custam $9,000.50 para 10,000 pessoas, das 15h30 às 16:00.",
+    ("Em 05.01.2027 às 9:30 PM, 2.5 GB custam $9,000.50 para 10.000 pessoas, das 15h30 às 16:00.",
      "Em 5 de janeiro de 2027 às vinte e uma horas e 30 minutos, 2 ponto 5 gigabaites custam 9000 dólares e 50 centavos "
      "para 10000 pessoas, das 15 horas e 30 minutos às 16 horas."),
 ])
@@ -250,14 +250,32 @@ def test_what_is_not_an_amount_of_money_is_left_alone(text):
 
 
 @pytest.mark.parametrize("written, spoken", [
-    # the owner's report: "dez vírgula zero zero zero usuários"
-    ("10,000 usuários", "10000 usuários"), ("1,234,567", "1234567"), ("1.234.567", "1234567"), ("10.000", "10000"),
-    ("9,000", "9000"), ("9.000", "9000"), ("9,000 dólares", "9000 dólares"), ("1,234 kg", "1234 kg"),
-    ("1,000,000,000", "1000000000"), ("são 10,000.", "são 10000."), ("(10,000)", "(10000)"),
-    ("10,000-20,000", "10000-20000"), ("de 1,000 a 2,000 pessoas", "de 1000 a 2000 pessoas"),
-    ("999,999,999,999,999", "999999999999999"),
+    # dots the Portuguese way, and commas only where there are two or more, which no decimal can be
+    ("10.000 usuários", "10000 usuários"), ("1,234,567", "1234567"), ("1.234.567", "1234567"), ("10.000", "10000"),
+    ("9.000", "9000"), ("9.000 dólares", "9000 dólares"), ("1.234 kg", "1234 kg"),
+    ("1,000,000,000", "1000000000"), ("são 10.000.", "são 10000."), ("(10.000)", "(10000)"),
+    ("10.000-20.000", "10000-20000"), ("de 1.000 a 2.000 pessoas", "de 1000 a 2000 pessoas"),
+    ("999,999,999,999,999", "999999999999999"), ("1,234,567 downloads", "1234567 downloads"),
 ])
 def test_a_thousands_separator_is_written_as_plain_digits(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("text", [
+    # the owner's report: "3,141" was read "três mil cento e quarenta e um", and in Portuguese it is "três vírgula um
+    # quatro um". One comma between digits is a decimal, however many digits follow it, unless a currency says otherwise.
+    "3,141", "10,000", "9,000", "10,000 usuários", "9,000 dólares", "1,234 kg", "são 10,000.", "(10,000)",
+    "10,000-20,000", "de 1,000 a 2,000 pessoas", "999,999", "pi é 3,141 e pronto",
+])
+def test_one_comma_between_digits_is_a_portuguese_decimal_and_is_left_as_written(text):
+    assert clean(text) == text
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("$3,141", "3141 dólares"), ("3,141 USD", "3141 dólares"), ("US$ 10,000", "10000 dólares"),
+    ("$3,141 e 3,141", "3141 dólares e 3,141"),
+])
+def test_one_comma_is_a_thousands_separator_only_beside_a_currency(written, spoken):
     assert clean(written) == spoken
 
 

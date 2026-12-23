@@ -287,11 +287,14 @@ def _sizes_to_words(text: str) -> str:
 
 
 # -- a number with separators -----------------------------------------------------------------------------------------
-# `10,000` is not "dez vírgula zero zero zero" and `1.5` is not "um cinco": a thousands separator is dropped, since the
-# voice reads plain digits right at every size, and any other dot between digits is said "ponto". A comma before
-# exactly three digits is taken as thousands, the English way, because that is what it means in what is read here far
-# more often than a Portuguese decimal does. It runs after the money rule, which reads its own separators, and after
-# the size rule, which decides a unit's plural from the number as written (`2.1 GB` is not "2 ponto 1 gigabaite").
+# `10.000` is not "dez ponto zero zero zero" and `1.5` is not "um cinco": a thousands separator is dropped, since the
+# voice reads plain digits right at every size, and any other dot between digits is said "ponto". This reads
+# Portuguese, so one comma between digits is a decimal however many digits follow it, and is left as written for the
+# voice, which says `3,141` as "três vírgula um quatro um". Commas are thousands only where a decimal is impossible:
+# two or more of them (`1,234,567`), or one with a decimal dot after it (`9,000.50`). Beside a currency a single comma
+# is thousands too (`$9,000`), and that is the money rule's reading, not this one's. It runs after the money rule,
+# which reads its own separators, and after the size rule, which decides a unit's plural from the number as written
+# (`2.1 GB` is not "2 ponto 1 gigabaite").
 # Atomic, so a number that turns out to be glued to a word (`10,000abc`, `3.12.txt`) is left whole, not retried shorter.
 _NUMBER = re.compile(rf"{_NUMBER_START}(?<!:)(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")  # `15:30.5` is no time, no decimal
 
@@ -316,7 +319,7 @@ def _number_as_said(match: re.Match) -> str:
     if sum(c.isdigit() for c in written) > _MOST_DIGITS:
         return written
     dot_parts = written.split(".") if "," not in written else None
-    thousands = _thousands_digits(written)
+    thousands = _thousands_digits(written) if written.count(",") != 1 else None  # one comma is a decimal: `3,141`
     if thousands and not (dot_parts and _is_address(dot_parts)):
         return thousands
     if dot_parts:  # a whole part with a zero first (`05.01`) is no decimal and no version, and is left as written
