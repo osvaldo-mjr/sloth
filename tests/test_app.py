@@ -1,4 +1,4 @@
-"""The shortcuts' decisions and how they are started, the pronunciation table, the error notices, the short tone, and
+"""The shortcuts' decisions and the captures they run, the pronunciation table, the error notices, the short tone, and
 the start-up's guards, all against fakes."""
 
 import logging
@@ -9,8 +9,8 @@ import time
 import pytest
 
 from sloth import texts
-from sloth.app import (App, PronunciationTable, ShortTone, bound_capture, describe_error, run, start_listener,
-                       start_shortcuts, startup_enabled)
+from sloth.app import (App, PronunciationTable, ShortTone, bound_capture, capture_for, describe_error, run,
+                       startup_enabled)
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.voice.engine import GpuUnavailable, ModelMissing
@@ -173,6 +173,21 @@ def test_the_capture_sends_the_configured_chord_and_waits_for_the_configured_sho
     assert reading() == word() == "captured"
     assert calls == [("sent", "ctrl+insert", ("keys of", "ctrl+alt+f9")),
                      ("sent", "ctrl+insert", ("keys of", "ctrl+alt+p"))]  # each waits for its own shortcut's keys
+
+
+def test_the_capture_of_a_setting_waits_for_the_keys_it_names_at_the_press_after_it_was_changed():
+    calls = []
+
+    def send_copy(*, chord, held):
+        calls.append(held)
+        return True
+
+    settings = Settings()
+    reading = capture_for(settings, "hotkey", lambda send_copy: send_copy(), send_copy, lambda combo: combo)
+    reading()
+    settings.hotkey = "ctrl+alt+l"  # changed in the shortcuts window
+    reading()
+    assert calls == ["ctrl+shift+space", "ctrl+alt+l"]
 
 
 # The pronunciation shortcut: the selected word, and the window opened on it.
@@ -354,124 +369,6 @@ def wait_until(condition, timeout=2.0):
     return False
 
 
-class FakeListener:
-    def __init__(self, error=None):
-        self.error = error
-
-    def start(self):
-        if self.error:
-            raise self.error
-
-
-class FakeListeners:
-    """Makes the listeners `start_shortcuts` asks for; a combination in `taken` is refused as another program's."""
-
-    def __init__(self, taken=()):
-        self.taken = set(taken)
-        self.made = []
-
-    def __call__(self, combo, on_press):
-        from sloth.win.keys import HotkeyTaken
-
-        listener = FakeListener(HotkeyTaken(1409, "taken") if combo in self.taken else None)
-        listener.combo, listener.on_press = combo, on_press
-        self.made.append(listener)
-        return listener
-
-
-def reading():
-    pass
-
-
-def fixing():
-    pass
-
-
-def pausing():
-    pass
-
-
-def test_every_shortcut_is_started_each_with_its_own_press_and_all_are_given_to_stop():
-    make, notices = FakeListeners(), []
-    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing, pausing)
-    assert [(listener.combo, listener.on_press) for listener in listeners] == [
-        ("ctrl+shift+space", reading), ("ctrl+alt+f", fixing), ("ctrl+alt+p", pausing)]
-    assert listeners == make.made and notices == []
-
-
-@pytest.mark.parametrize("same", ["ctrl+shift+space", "Shift + Ctrl + Space"])
-def test_when_two_settings_name_one_combination_the_reading_keeps_it_and_the_other_is_said(monkeypatch, same):
-    monkeypatch.setenv("SLOTH_LANG", "en")
-    make, notices = FakeListeners(), []
-    listeners = start_shortcuts(Settings(pronunciation_hotkey=same), make, notices.append, reading, fixing, pausing)
-    assert [(listener.combo, listener.on_press) for listener in listeners] == [
-        ("ctrl+shift+space", reading), ("ctrl+alt+p", pausing)]
-    (notice,) = notices
-    assert notice == texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey=same, setting="pronunciation_hotkey", other="hotkey")
-    assert same in notice and r"%APPDATA%\Sloth\config.json" in notice
-
-
-@pytest.mark.parametrize("language", ["pt", "en"])
-@pytest.mark.parametrize("earlier", ["hotkey", "pronunciation_hotkey"])
-def test_a_pause_shortcut_that_is_an_earlier_ones_is_said_and_not_started(monkeypatch, language, earlier):
-    monkeypatch.setenv("SLOTH_LANG", language)
-    settings = Settings()
-    settings.pause_hotkey = getattr(settings, earlier)
-    make, notices = FakeListeners(), []
-    listeners = start_shortcuts(settings, make, notices.append, reading, fixing, pausing)
-    assert [listener.on_press for listener in listeners] == [reading, fixing]
-    (notice,) = notices
-    assert notice == texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey=settings.pause_hotkey, setting="pause_hotkey",
-                                                         other=earlier)
-    assert "pause_hotkey" in notice and earlier in notice and r"%APPDATA%\Sloth\config.json" in notice
-    # The balloon's text is a field of 256 characters, its end mark included; a longer notice raises and is not shown.
-    assert len(notice) < 256
-
-
-def test_when_all_three_name_one_combination_only_the_reading_has_it_and_each_other_is_said(monkeypatch):
-    monkeypatch.setenv("SLOTH_LANG", "pt")
-    settings = Settings(pronunciation_hotkey="ctrl+shift+space", pause_hotkey="Ctrl+Shift+Space")
-    make, notices = FakeListeners(), []
-    listeners = start_shortcuts(settings, make, notices.append, reading, fixing, pausing)
-    assert [listener.on_press for listener in listeners] == [reading]
-    assert notices == [
-        texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey="ctrl+shift+space", setting="pronunciation_hotkey", other="hotkey"),
-        texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey="Ctrl+Shift+Space", setting="pause_hotkey", other="hotkey")]
-
-
-def test_a_pronunciation_shortcut_another_program_holds_is_said_and_the_reading_still_works(monkeypatch):
-    monkeypatch.setenv("SLOTH_LANG", "pt")
-    make, notices = FakeListeners(taken={"ctrl+alt+f"}), []
-    listeners = start_shortcuts(Settings(), make, notices.append, reading, fixing, pausing)
-    # All are given to stop: stopping the one that never started does nothing.
-    assert [listener.combo for listener in listeners] == ["ctrl+shift+space", "ctrl+alt+f", "ctrl+alt+p"]
-    assert notices == [texts.HOTKEY_TAKEN.format(hotkey="ctrl+alt+f")]
-
-
-def test_a_shortcut_taken_by_another_program_says_where_to_change_it(monkeypatch):
-    from sloth.win.keys import HotkeyTaken
-
-    monkeypatch.setenv("SLOTH_LANG", "pt")
-    notices = []
-    start_listener(FakeListener(HotkeyTaken(1409, "taken")), notices.append, "ctrl+alt+f9")
-    (notice,) = notices
-    assert "ctrl+alt+f9" in notice and r"%APPDATA%\Sloth\config.json" in notice and "feche e abra o Sloth" in notice
-
-
-def test_any_other_failure_of_the_shortcut_is_logged_and_said(caplog):
-    notices = []
-    with caplog.at_level(logging.WARNING):
-        start_listener(FakeListener(TimeoutError("no answer")), notices.append, "ctrl+alt+f9")
-    assert notices == [texts.HOTKEY_FAILED.format(hotkey="ctrl+alt+f9")]
-    assert "TimeoutError" in caplog.text
-
-
-def test_a_listener_that_starts_says_nothing():
-    notices = []
-    start_listener(FakeListener(), notices.append, "ctrl+alt+f9")
-    assert notices == []
-
-
 class FakeTray:
     def __init__(self):
         self.notices, self.menus, self.ran, self.stopped = [], [], False, False
@@ -606,14 +503,7 @@ def test_each_reader_error_becomes_its_tray_message(monkeypatch):
 
 
 def test_notices_are_in_english_when_the_language_is_english(monkeypatch):
-    from sloth.win.keys import HotkeyTaken
-
     monkeypatch.setenv("SLOTH_LANG", "en")
-    notices = []
-    start_listener(FakeListener(HotkeyTaken(1409, "taken")), notices.append, "ctrl+alt+f9")
-    (notice,) = notices
-    assert notice.startswith("The shortcut ctrl+alt+f9 is already used by another program.")
-    assert r"%APPDATA%\Sloth\config.json" in notice
     assert describe_error(GpuUnavailable("x")) == "I could not use the graphics card"
     assert describe_error(ValueError("x")) == "I could not read this text"
 

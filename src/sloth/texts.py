@@ -28,6 +28,7 @@ SENTENCES: dict[str, Both] = {
     "MENU_SPEED": Both(pt="Velocidade", en="Speed"),
     "MENU_VOICE": Both(pt="Voz", en="Voice"),
     "MENU_PRONUNCIATIONS": Both(pt="Abrir as pronúncias", en="Open pronunciations"),
+    "MENU_SHORTCUTS": Both(pt="Atalhos", en="Shortcuts"),
     "MENU_LAST_READING": Both(pt="Ver a última leitura", en="See the last reading"),
     "MENU_STARTUP": Both(pt="Abrir com o Windows", en="Start with Windows"),
     "MENU_QUIT": Both(pt="Sair", en="Quit"),
@@ -41,19 +42,24 @@ SENTENCES: dict[str, Both] = {
                           en="The voice files are missing. Run the installer again."),
     "NO_SOUND": Both(pt="Não consegui usar o som do computador", en="I could not use the computer's sound"),
     "READING_FAILED": Both(pt="Não consegui ler este texto", en="I could not read this text"),
+    # The three below send the person to MENU_SHORTCUTS; {hotkey} is written as people write it (`combos.shown`).
     "HOTKEY_TAKEN": Both(
-        pt="O atalho {hotkey} já está em uso por outro programa. Troque o atalho no arquivo "
-           "%APPDATA%\\Sloth\\config.json, depois feche e abra o Sloth.",
-        en="The shortcut {hotkey} is already used by another program. Change the shortcut in the file "
-           "%APPDATA%\\Sloth\\config.json, then quit and reopen Sloth."),
-    # {setting} names the same combination as {other}, a setting before it, which keeps it.
+        pt="O atalho {hotkey} já está em uso por outro programa. Escolha outro em Atalhos, no menu do Sloth perto do "
+           "relógio.",
+        en="The shortcut {hotkey} is already used by another program. Choose another in Shortcuts, in Sloth's menu "
+           "near the clock."),
+    # {setting} names the same combination as {other}, a setting before it, which keeps it; both are what the
+    # shortcut does, as the shortcuts window says it.
     "HOTKEY_SAME_AS_ANOTHER": Both(
-        pt="O atalho {hotkey} está em {other} e em {setting} no arquivo %APPDATA%\\Sloth\\config.json, então "
-           "{setting} não funciona. Troque um dos dois, depois feche e abra o Sloth.",
-        en="The shortcut {hotkey} is in both {other} and {setting} in the file %APPDATA%\\Sloth\\config.json, so "
-           "{setting} does not work. Change one of them, then quit and reopen Sloth."),
-    "HOTKEY_FAILED": Both(pt="Não consegui ligar o atalho {hotkey}. Feche e abra o Sloth.",
-                          en="I could not turn on the shortcut {hotkey}. Quit and reopen Sloth."),
+        pt="O atalho {hotkey} é de \"{other}\" e também estava em \"{setting}\", que ficou sem atalho. Escolha outro "
+           "em Atalhos, no menu do Sloth perto do relógio.",
+        en="The shortcut {hotkey} belongs to \"{other}\" and was also set for \"{setting}\", which has no shortcut "
+           "now. Choose another in Shortcuts, in Sloth's menu near the clock."),
+    "HOTKEY_FAILED": Both(
+        pt="Não consegui ligar o atalho {hotkey}. Escolha outro em Atalhos, no menu do Sloth perto do relógio, ou "
+           "feche e abra o Sloth.",
+        en="I could not turn on the shortcut {hotkey}. Choose another in Shortcuts, in Sloth's menu near the clock, "
+           "or quit and reopen Sloth."),
     "START_FAILED": Both(
         pt="Não consegui iniciar o Sloth. Feche e abra o Sloth; se acontecer de novo, o motivo está em "
            "%LOCALAPPDATA%\\Sloth\\sloth.log.",
@@ -96,7 +102,12 @@ SENTENCES: dict[str, Both] = {
     "PRON_UNWRITABLE": Both(pt="Não consegui guardar no arquivo de pronúncias. Tente de novo.",
                             en="I could not write to the pronunciations file. Try again."),
 
-    # The shortcuts window (`shortcuts_window`). A key's name in a combination: the others are written alike in both.
+    # The shortcuts window (`shortcuts_window`), opened by MENU_SHORTCUTS. What each shortcut does, a row each:
+    "KEYS_READING": Both(pt="Ler a seleção, ou parar a leitura", en="Read the selection, or stop the reading"),
+    "KEYS_PAUSE": Both(pt="Pausar e continuar a leitura", en="Pause and go on with the reading"),
+    "KEYS_PRONUNCIATION": Both(pt="Abrir as pronúncias na palavra selecionada",
+                               en="Open the pronunciations on the selected word"),
+    # A key's name in a combination: the others are written alike in both.
     "KEY_SPACE": Both(pt="Espaço", en="Space"),
     "KEY_LEFT": Both(pt="Seta para a esquerda", en="Left arrow"),
     "KEY_UP": Both(pt="Seta para cima", en="Up arrow"),

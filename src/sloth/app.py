@@ -260,40 +260,11 @@ def bound_capture(settings: Settings, hotkey: str, capture=None, send_copy=None,
     return lambda: capture(send_copy=send)
 
 
-def start_listener(listener, notify: Callable[[str], None], hotkey: str) -> None:
-    """Starts the shortcut. One that cannot be had is said, never raised: the tray still works without it."""
-    from sloth.win.keys import HotkeyTaken
-
-    try:
-        listener.start()
-    except HotkeyTaken:
-        _log.warning("the shortcut %s is taken by another program", hotkey)
-        notify(texts.HOTKEY_TAKEN.format(hotkey=hotkey))
-    except Exception:
-        _log.exception("the shortcut %s could not be started", hotkey)
-        notify(texts.HOTKEY_FAILED.format(hotkey=hotkey))
-
-
-def start_shortcuts(settings: Settings, make_listener, notify: Callable[[str], None], on_reading: Callable[[], None],
-                    on_pronunciation: Callable[[], None], on_pause: Callable[[], None]) -> list:
-    """The reading's, the pronunciation and the pause shortcuts, in that order, each started with `start_listener`;
-    the listeners to stop when the program ends. A setting that names the combination of one before it is said and not
-    started: the earlier one keeps it."""
-    from sloth.win.keys import parse_combo
-
-    listeners = []
-    kept: dict[tuple[int, int], str] = {}  # each combination started so far, and the setting that has it
-    for name, on_press in (("hotkey", on_reading), ("pronunciation_hotkey", on_pronunciation),
-                           ("pause_hotkey", on_pause)):
-        combo = getattr(settings, name)
-        other = kept.setdefault(parse_combo(combo), name)
-        if other != name:
-            _log.warning("the shortcut %s of %s is %s's; it is not started", combo, name, other)
-            notify(texts.HOTKEY_SAME_AS_ANOTHER.format(hotkey=combo, setting=name, other=other))
-            continue
-        listeners.append(make_listener(combo, on_press))
-        start_listener(listeners[-1], notify, combo)
-    return listeners
+def capture_for(settings: Settings, name: str, capture=None, send_copy=None,
+                held_keys=None) -> Callable[[], Captured | None]:
+    """The capture a press of the shortcut of the setting `name` runs, made at each press with `bound_capture` from
+    the combination the setting holds then: a shortcut changed in the shortcuts window waits for its new keys."""
+    return lambda: bound_capture(settings, getattr(settings, name), capture, send_copy, held_keys)()
 
 
 def run(tray, start: Callable[[], Callable[[], None]]) -> int:
@@ -342,6 +313,7 @@ def _start(tray) -> Callable[[], None]:
     from sloth.models import voice_files
     from sloth.pronunciation_screen import Screen
     from sloth.pronunciation_window import PronunciationWindow
+    from sloth.shortcuts import Shortcuts
     from sloth.tray import menu_entries, open_last_reading, open_pronunciations
     from sloth.voice.engine import KokoroEngine
     from sloth.voice.player import Player
@@ -376,10 +348,10 @@ def _start(tray) -> Callable[[], None]:
         lambda: Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
                        lambda segments: reader.start(segments, settings.speed)),
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
-    app = App(settings, reader, bound_capture(settings, settings.hotkey), table, tray.notify, beep,
+    app = App(settings, reader, capture_for(settings, "hotkey"), table, tray.notify, beep,
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current, name: save_setting(config_path, current, name),
-              capture_word=bound_capture(settings, settings.pronunciation_hotkey),
+              capture_word=capture_for(settings, "pronunciation_hotkey"),
               open_pronunciations=window.show)
     reader_holder.append(app)
     tray.set_menu(lambda: menu_entries(
@@ -392,13 +364,14 @@ def _start(tray) -> Callable[[], None]:
     ))
 
     reader.warm_up()
-    listeners = start_shortcuts(settings, HotkeyListener, tray.notify, app.on_hotkey, app.on_pronunciation_hotkey,
-                                app.on_pause_hotkey)
+    shortcuts = Shortcuts(settings, HotkeyListener, {"hotkey": app.on_hotkey,
+                                                     "pronunciation_hotkey": app.on_pronunciation_hotkey,
+                                                     "pause_hotkey": app.on_pause_hotkey}, tray.notify)
+    shortcuts.start()
 
     def stop() -> None:
         window.stop()
-        for listener in listeners:
-            listener.stop()
+        shortcuts.stop()
         reader.shutdown()
 
     return stop
