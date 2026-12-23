@@ -2,6 +2,7 @@
 
 import ctypes
 import threading
+import time
 
 import pytest
 
@@ -285,6 +286,76 @@ def test_stop_does_not_hang_when_the_quit_cannot_be_posted(monkeypatch, caplog):
         user32.quit.set()
 
 
+class ThreadedUser32:
+    """Win32 faked with a message queue per thread, as Windows has: a registration belongs to the thread that made it,
+    and WM_HOTKEY and WM_QUIT reach only the thread they are posted to."""
+
+    def __init__(self) -> None:
+        import queue
+
+        self._queue = queue.Queue
+        self.queues: dict[int, object] = {}
+        self.registered: list[tuple[int, int, int, int]] = []  # (thread, id, modifiers, key)
+        self.unregistered: list[tuple[int, int]] = []  # (thread, id)
+        self._lock = threading.Lock()
+
+    def _mine(self, thread: int):
+        with self._lock:
+            return self.queues.setdefault(thread, self._queue())
+
+    def PeekMessageW(self, *args):
+        self._mine(threading.get_native_id())
+        return 0
+
+    def RegisterHotKey(self, window, hotkey_id, modifiers, key):
+        self.registered.append((threading.get_native_id(), hotkey_id, modifiers, key))
+        return 1
+
+    def UnregisterHotKey(self, window, hotkey_id):
+        self.unregistered.append((threading.get_native_id(), hotkey_id))
+        return 1
+
+    def GetMessageW(self, message, *args):
+        kind, parameter = self._mine(threading.get_native_id()).get(timeout=5)
+        message._obj.message, message._obj.wParam = kind, parameter
+        return 0 if kind == 0x0012 else 1  # WM_QUIT ends the loop
+
+    def PostThreadMessageW(self, thread, kind, parameter, extra):
+        self._mine(thread).put((kind, parameter))
+        return 1
+
+
+def test_two_listeners_live_in_one_process_each_with_its_own_combination(monkeypatch):
+    user32 = ThreadedUser32()
+    monkeypatch.setattr(keys, "_user32", user32)
+    presses = []
+    reading = HotkeyListener("ctrl+shift+space", lambda: presses.append("reading"))
+    fixing = HotkeyListener("ctrl+alt+f", lambda: presses.append("fixing"))
+    reading.start()
+    fixing.start()
+    threads = (reading._thread, fixing._thread)
+    try:
+        assert reading._thread_id != fixing._thread_id
+        assert sorted((thread, modifiers, key) for thread, _, modifiers, key in user32.registered) == sorted([
+            (reading._thread_id, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE),
+            (fixing._thread_id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, ord("F"))])
+        ids = {thread: hotkey_id for thread, hotkey_id, _, _ in user32.registered}
+        # Two ids, so nothing rests on how Windows pairs a thread with a NULL window's ids.
+        assert ids[reading._thread_id] != ids[fixing._thread_id]
+        user32.PostThreadMessageW(fixing._thread_id, 0x0312, ids[fixing._thread_id], 0)
+        user32.PostThreadMessageW(reading._thread_id, 0x0312, ids[reading._thread_id], 0)
+        for _ in range(200):
+            if len(presses) == 2:
+                break
+            time.sleep(0.01)
+        assert sorted(presses) == ["fixing", "reading"]
+    finally:
+        reading.stop()
+        fixing.stop()
+    assert not any(thread.is_alive() for thread in threads)
+    assert sorted(user32.unregistered) == sorted(ids.items())  # each gave its own back, on its own thread
+
+
 # The real RegisterHotKey, with a combination nobody on this machine uses. No key is pressed: WM_HOTKEY is posted.
 
 WM_HOTKEY = 0x0312
@@ -308,8 +379,8 @@ def test_listener_calls_on_press_and_survives_its_exceptions():
     listener.start()
     thread = listener._thread
     try:
-        assert _user32.PostThreadMessageW(listener._thread_id, WM_HOTKEY, 1, 0)
-        assert _user32.PostThreadMessageW(listener._thread_id, WM_HOTKEY, 1, 0)
+        assert _user32.PostThreadMessageW(listener._thread_id, WM_HOTKEY, listener._id, 0)
+        assert _user32.PostThreadMessageW(listener._thread_id, WM_HOTKEY, listener._id, 0)
         assert pressed.wait(2)
         assert len(calls) == 2 and calls[0] != threading.get_ident()
     finally:

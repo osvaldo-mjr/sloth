@@ -1,6 +1,7 @@
 """The keyboard: read a shortcut, listen for it system-wide, and send the chord (Ctrl+C) that copies the selection."""
 
 import ctypes
+import itertools
 import logging
 import threading
 import time
@@ -38,7 +39,10 @@ _CHORDS = {
 }
 _RELEASE_STEP = 0.01  # seconds between looks at the keyboard while waiting for the shortcut to be let go
 _THREAD_TIMEOUT = 5.0  # seconds start and stop wait for the listener's thread before saying so and going on
-_HOTKEY_ID = 1
+# Each listener's own registration id. Two listeners live in one process (the reading's and the pronunciations'), each
+# on its thread with no window, and with one id for both, which registration UnregisterHotKey(NULL, id) gives back would
+# rest on how Windows pairs a thread with a NULL window's ids. Applications may use 0x0000 to 0xBFFF.
+_hotkey_ids = itertools.count(1)
 
 
 class KEYBDINPUT(ctypes.Structure):
@@ -181,12 +185,14 @@ def send_copy(wait_release: float = 1.5, *, chord: str = "ctrl+c", held: Sequenc
 
 
 class HotkeyListener:
-    """A system-wide shortcut on a thread of its own, which owns the registration and the message loop it needs."""
+    """A system-wide shortcut on a thread of its own, which owns the registration and the message loop it needs. Any
+    number of them live side by side, each with its own combination, thread and registration id."""
 
     def __init__(self, combo: str, on_press: Callable[[], None]) -> None:
         self._combo = combo
         self._modifiers, self._key = parse_combo(combo)
         self._on_press = on_press
+        self._id = next(_hotkey_ids)
         self._thread: threading.Thread | None = None
         self._thread_id = 0
         self._ready = threading.Event()
@@ -237,7 +243,7 @@ class HotkeyListener:
             message = wintypes.MSG()
             self._thread_id = threading.get_native_id()
             _user32.PeekMessageW(ctypes.byref(message), None, 0, 0, PM_NOREMOVE)  # makes the queue stop() posts to
-            if not _user32.RegisterHotKey(None, _HOTKEY_ID, self._modifiers, self._key):
+            if not _user32.RegisterHotKey(None, self._id, self._modifiers, self._key):
                 self._error = ctypes.get_last_error() or -1
                 return
             registered = True
@@ -245,7 +251,7 @@ class HotkeyListener:
                 return
             self._ready.set()
             while _user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
-                if message.message == WM_HOTKEY and message.wParam == _HOTKEY_ID:
+                if message.message == WM_HOTKEY and message.wParam == self._id:
                     try:
                         self._on_press()
                     except Exception:
@@ -257,5 +263,5 @@ class HotkeyListener:
                 self._failure = failure
         finally:
             if registered:
-                _user32.UnregisterHotKey(None, _HOTKEY_ID)
+                _user32.UnregisterHotKey(None, self._id)
             self._ready.set()  # start never waits for a thread that has already ended
