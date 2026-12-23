@@ -80,6 +80,7 @@ SENTENCES: dict[str, Both] = {
     "PRON_REMOVE": Both(pt="Remover", en="Remove"),
     "PRON_SAVE": Both(pt="Guardar", en="Save"),
     "PRON_APPLIES": Both(pt="Vale a partir da próxima leitura.", en="Applies from the next reading."),
+    "PRON_SAVED": Both(pt="Guardado: {word}", en="Saved: {word}"),  # and the fields are empty again
     "PRON_WORD_EMPTY": Both(pt="Escreva primeiro a palavra, no campo da esquerda.",
                             en="Write the word first, in the field on the left."),
     "PRON_SPELLING_EMPTY": Both(pt="Escreva como a voz deve ler, no campo da direita.",

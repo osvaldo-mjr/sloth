@@ -91,19 +91,33 @@ def test_remove_applies_only_to_a_word_of_the_owners_in_the_left_field(rig):
     assert (view.word, view.spelling) == ("Ram", "rã")
 
 
-def test_saving_writes_the_file_and_selects_the_saved_row(rig):
+def test_a_save_that_worked_writes_the_file_empties_the_fields_and_says_what_was_saved(rig):
     rig.screen.open()
     view = rig.screen.save(" zz ", " zê zê ")
     assert "zz = zê zê\n" in rig.path.read_text(encoding="utf-8")
-    assert view.rows[view.selected] == Row("zz", "zê zê", True)
-    assert (view.word, view.spelling, view.removable) == ("zz", "zê zê", True)
-    assert view.status == texts.PRON_APPLIES
+    assert Row("zz", "zê zê", True) in view.rows  # the list read again, with the saved word in it
+    assert (view.word, view.spelling, view.selected, view.removable) == ("", "", None, False)
+    assert view.status == "Guardado: zz"
+
+
+def test_after_a_save_the_next_word_starts_from_empty_fields_and_the_saved_line_stays_said(rig):
+    rig.screen.open_on("Kubernetes")  # opened by the pronunciation shortcut on a word
+    view = rig.screen.save("Kubernetes", "kubernêtis")
+    assert (view.word, view.spelling, view.selected, view.status) == ("", "", None, "Guardado: Kubernetes")
+    view = rig.screen.typed("R", "")
+    assert view.status == "Guardado: Kubernetes"  # typing alone does not hide it
+
+
+def test_a_save_says_what_was_saved_in_english_when_the_language_is_english(rig, monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "en")
+    rig.screen.open()
+    assert rig.screen.save("application", "apliqueichon").status == "Saved: application"
 
 
 def test_saving_a_shipped_word_makes_it_the_owners(rig):
     rig.screen.open()
     view = rig.screen.save("github", "guit rabe")
-    assert view.rows[view.selected] == Row("github", "guit rabe", True)
+    assert Row("github", "guit rabe", True) in view.rows
     assert [row.written for row in view.rows].count("GitHub") == 0
     assert prepare(None, "o GitHub", rig.table()) == [Segment("o guit rabe", Pause.END)]
 
@@ -171,7 +185,7 @@ def test_a_message_gives_way_to_the_usual_line_on_the_next_thing_that_works(rig)
     rig.screen.open()
     assert rig.screen.save("", "x").status == texts.PRON_WORD_EMPTY
     assert rig.screen.typed("zz", "x").status == texts.PRON_WORD_EMPTY  # typing alone does not hide it
-    assert rig.screen.save("zz", "x").status == texts.PRON_APPLIES
+    assert rig.screen.save("zz", "x").status == texts.PRON_SAVED.format(word="zz")
 
 
 def test_hearing_it_as_it_is_today_is_a_real_reading_of_the_word_with_the_saved_table(rig):

@@ -1,6 +1,6 @@
 """What the pronunciations window shows and does, as plain data and functions that run without a window: its rows,
 what choosing one puts in the fields, what it shows when it is opened on a word, when Remove applies, what Save and
-Remove do to the owner's file and to the rows, and what each hear button hands to the voice.
+Remove do to the owner's file, to the rows and to the fields, and what each hear button hands to the voice.
 
 Every action takes what the two fields hold and returns the `View` the window draws next, the way `tray.menu_entries`
 is the menu and pystray only shows it. `pronunciation_window` is the tkinter shell over this; nothing here draws.
@@ -133,9 +133,11 @@ class Screen:
         except OSError:
             _log.warning("the pronunciation file could not be written", exc_info=True)
             return self._said("PRON_UNWRITABLE", word, spelling)
-        word, spelling = word.strip(), spelling.strip()
-        self._status = texts.PRON_APPLIES if self._reload() else texts.PRON_UNREADABLE
-        return self._view(word, spelling)
+        # Both fields empty and no row selected: with the pair still in them the window read as "not saved yet". The
+        # last line says what was kept, and the list, read again, holds it.
+        readable = self._reload()
+        self._status = texts.PRON_SAVED.format(word=word.strip()) if readable else texts.PRON_UNREADABLE
+        return self._view("", "")
 
     def remove(self, word: str, spelling: str) -> View:
         if not self._removable(word):

@@ -105,7 +105,7 @@ The language of the menu and the messages is not in this file: to see the other 
 
 - **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading would say it now.
 - **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, paused or not, as a new reading does.
-- **Save** (*Guardar*), or Enter: keeps the pair. A word that comes with Sloth and is saved becomes yours, and your spelling is the one used.
+- **Save** (*Guardar*), or Enter: keeps the pair. A word that comes with Sloth and is saved becomes yours, and your spelling is the one used. Once it is kept, both fields are emptied, the keyboard goes to the left field for the next word, and the last line says what was saved (**Saved: application**, *Guardado: application*); the word is in the list. A pair that cannot be saved stays in the fields, with the reason on the last line.
 - **Remove** (*Remover*): takes your word away. If the word also comes with Sloth, its spelling comes back; a word that only comes with Sloth cannot be removed.
 
 What you save applies from the next reading, with no restart. Esc or closing the window loses nothing: every Save is already on disk. The words of the window follow the Windows display language, like the menu.

@@ -215,6 +215,10 @@ class Window:
 
     def _save(self, event=None) -> str:
         self._act(self._screen.save)
+        if self._view is not None and not self._view.word:
+            # A save that worked empties both fields, so the next word is typed in the left one; a save refused for
+            # an empty word sends the keyboard to the same field, the one its sentence names.
+            self.keyboard_to(spelling=False)
         return "break"
 
     def _typed(self, *ignored) -> None:
