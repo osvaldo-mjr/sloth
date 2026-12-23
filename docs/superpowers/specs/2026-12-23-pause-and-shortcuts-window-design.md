@@ -41,8 +41,10 @@ Date: 2026-12-23. Asked for by the owner after a day of use.
   stop. Nothing is said about it.
 - `reader.reading` stays true while paused: a paused reading is still the reading.
 - When `pause_hotkey` names the combination of the reading shortcut or of the pronunciation shortcut, the earlier one
-  keeps it and the later one is said and not started, as `HOTKEY_SAME_AS_READING` does today. Order: reading,
-  pronunciation, pause.
+  keeps it and the later one is said and not started. Order: reading, pronunciation, pause. As built, the one notice
+  for this is `HOTKEY_SAME_AS_ANOTHER`, which names the shortcut and the two settings that hold it.
+- As built: a go-on takes effect within 50 ms; an error of the engine met while paused is said after going on, in
+  the order it would have had while sounding; with `idle_minutes` at 0 a pause is a stop.
 
 ## 2. The shortcuts window
 
@@ -83,6 +85,7 @@ Date: 2026-12-23. Asked for by the owner after a day of use.
 - The capitals rule is the word's: `API` (all capitals, matched only as written) is matched in `APIs`, not in `apis`.
 - Only when the spoken form ends in a letter; a spoken form that ends in punctuation has no plural.
 - Only an added `s`. `processes` and Portuguese plurals are a line the person writes.
+- As built: a written form that already ends in `s` has no plural, or `bytes` would also answer for `bytess`.
 
 ## 5. Parentheses, quotation marks and dashes
 
@@ -93,7 +96,9 @@ newsreaders and people dictating do; the voice cannot change its tone on request
   `O arquivo, abre parênteses, config.json, fecha parênteses, fica na pasta.` The commas are the breath; none is
   doubled beside punctuation that is already there, and none is left before a full stop.
   Not an aside, left as written: a parenthesis glued to the word before it (`f(x)`, `arquivo(s)`, `print()`), a list
-  marker (`a)`, `1)`), an empty pair, a pair that does not close in the same paragraph.
+  marker (`a)`, `1)`), an empty pair, a pair that does not close in the same paragraph. As built, also a pair that
+  numbers an item along a sentence (`(a)`, `(1)`, `(12)`, `(iv)`: one letter, one or two digits, a small Roman
+  numeral), and a smiley (`:)`).
 - **Quotation marks, in words only around a quotation.** Four words or more between the marks is said
   `abre aspas, ..., fecha aspas`. Fewer (a word, a button's name, a term) stays as it is today. Marks: `"…"`, `“…”`,
   `«…»`, and `'…'` / `‘…’` only when they wrap whole words (an apostrophe inside a word is no mark). A mark with no
@@ -101,6 +106,11 @@ newsreaders and people dictating do; the voice cannot change its tone on request
 - **Dashes, a pause and no word.** A spaced `—` or `–` inside a sentence is a breath, and one that opens a line of
   dialogue is dropped. A dash does not say whether it opens or closes, so it is never named. Whether the voice
   already breathes at a dash is measured before anything is rewritten; a hyphen is never touched.
+  As measured on 2026-12-23 (two sentences, `pf_dora`, speed 1.3; the figures are at the top of
+  `src/sloth/speech/asides.py`): the voice breathes at a spaced em dash as at a comma, so `—` is left as written; an
+  en dash is not in the voice's alphabet and said nothing, so a spaced `–` becomes a comma, except between two numbers
+  (`10 – 20`).
+- Known to read badly still: a list marker inside an aside (`(passos: 1) abrir 2) fechar)`) closes the aside early.
 
 ## What is left to the builder
 
