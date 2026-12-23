@@ -6,7 +6,7 @@ Reads aloud the text you select, in Brazilian Portuguese, with a neural voice (K
 
 It was made for one person's use and is here as it is: it may not suit your case, it may have defects, and nobody promises to fix them. The license is MIT, and its text is in `LICENSE`.
 
-**The program speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. The tray menu, the notices and the installer's and uninstaller's messages are in Portuguese too. Where this README names something you see on screen, it quotes it exactly as shown, with an English gloss in parentheses the first time.
+**The voice speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. What you read on screen follows the Windows display language: the tray menu, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
 
 ## What you need
 
@@ -26,7 +26,7 @@ Open PowerShell (the one that comes with Windows) and run:
 irm https://raw.githubusercontent.com/osvaldo-mjr/sloth/main/install.ps1 | iex
 ```
 
-The installer checks that there is an NVIDIA card and that the folder path is usable, installs `uv` if it is missing, downloads the libraries and the voice (checking each file), has the voice say one sentence on the card (without playing it), turns on "Abrir com o Windows" ("Start with Windows"), creates the **Sloth** shortcut in the Start menu and opens the program. If a step fails, it says which one and how to run it again; running it twice does no harm.
+The installer checks that there is an NVIDIA card and that the folder path is usable, installs `uv` if it is missing, downloads the libraries and the voice (checking each file), has the voice say one sentence on the card (without playing it), turns on **Start with Windows** (*Abrir com o Windows*), creates the **Sloth** shortcut in the Start menu and opens the program. If a step fails, it says which one and how to run it again; running it twice does no harm.
 
 The program lives in `%LOCALAPPDATA%\Programs\Sloth`.
 
@@ -50,12 +50,12 @@ If nothing is selected, or the selection has nothing to say, a short tone plays 
 
 The program lives in the tray, near the clock. To open it again after closing it, use the **Sloth** shortcut in the Start menu. The tray menu has:
 
-- **Velocidade** (Speed): starts at 1.3.
-- **Voz** (Voice): among the Portuguese voices the model includes.
-- **Abrir as pronúncias** (Open the pronunciations): opens your pronunciations file.
-- **Ver a última leitura** (See the last reading): what was copied and what was said.
-- **Abrir com o Windows** (Start with Windows): turns it on and off.
-- **Sair** (Quit).
+- **Speed** (*Velocidade*): starts at 1.3.
+- **Voice** (*Voz*): among the Portuguese voices the model includes.
+- **Open pronunciations** (*Abrir as pronúncias*): opens your pronunciations file.
+- **See the last reading** (*Ver a última leitura*): what was copied and what was said.
+- **Start with Windows** (*Abrir com o Windows*): turns it on and off.
+- **Quit** (*Sair*).
 
 The text is prepared before it is read: a pause at each line break, list item, heading and paragraph; list markers are not read and numbers are; emoji and decorations are not read; a block of code becomes "trecho de código" ("code snippet"); a table is read row by row.
 
@@ -63,7 +63,7 @@ In this version the voice reads everything in the Portuguese voice, English incl
 
 ### Settings
 
-The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting values, the first time Sloth opens. Sloth reads the file once, when it opens: after editing it, **quit and reopen Sloth** (from the tray menu, **Sair**, then the Start menu shortcut).
+The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting values, the first time Sloth opens. Sloth reads the file once, when it opens: after editing it, **quit and reopen Sloth** (from the tray menu, **Quit** (*Sair*), then the Start menu shortcut).
 
 | Key | Values | Starts at |
 |---|---|---|
@@ -88,6 +88,8 @@ Example, to change the shortcut to Ctrl+Alt+L and make paragraph pauses shorter:
 ```
 
 Changes to speed and voice made from the tray menu are also written to this file.
+
+The language of the menu and the messages is not in this file: to see the other one, set the environment variable `SLOTH_LANG` to `pt` or `en` before Sloth opens (any other value is ignored).
 
 ### Teach a pronunciation
 
@@ -126,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 A stock Windows blocks `.ps1` files by default; `-ExecutionPolicy Bypass` allows this one run only and needs no administrator rights.
 
-It closes Sloth and removes "Abrir com o Windows", the Start menu shortcut, the voice and the log, the libraries, the settings, the last reading and the program's folder. It asks nothing. Your `pronuncias.txt` file stays, and the end of its output says where it is.
+It closes Sloth and turns off **Start with Windows** (*Abrir com o Windows*), and removes the Start menu shortcut, the voice and the log, the libraries, the settings, the last reading and the program's folder. It asks nothing. Your `pronuncias.txt` file stays, and the end of its output says where it is.
 
 ### What uninstalling leaves
 
