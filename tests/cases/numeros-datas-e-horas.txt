@@ -1,0 +1,11 @@
+# An answer about a release, as an assistant writes it: decimals and a percentage with a dot, a version, a count with a
+# thousands comma, a date in the Brazilian order, a time with a colon, an ISO date with its time, and two things that
+# must stay as written: a file name that starts with a date, and a ratio. Made up.
+== text
+Pronto! Atualizei o projeto para o Python 3.12 e o tempo de resposta caiu de 1.5 segundos para 0.8 segundo, uma melhora de 2.5% na média. O painel já atende 10,000 usuários, e a próxima entrega é 05/01/2027. O backup roda todo dia às 15:30 e o último terminou em 2026-12-23T03:15:00. As notas estão em 2026-12-23-sloth-design.md, e os vídeos continuam em 16:9.
+== spoken
+Pronto! >> sentence
+Atualizei o projeto para o Python 3 ponto 12 e o tempo de resposta caiu de 1 ponto 5 segundos para 0 ponto 8 segundo, uma melhora de 2 ponto 5% na média. >> sentence
+O painel já atende 10000 usuários, e a próxima entrega é 5 de janeiro de 2027. >> sentence
+O backup roda todo dia às 15 horas e 30 minutos e o último terminou em 23 de dezembro de 2026 às 3 horas e 15 minutos. >> sentence
+As notas estão em 2026-12-23-sloth-design.md, e os vídeos continuam em 16:9. >> end
