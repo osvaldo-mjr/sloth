@@ -2,8 +2,28 @@
 # the Start menu shortcut, the environment, the downloaded voice files, the settings and the last reading,
 # and the project folder itself when it was installed under %LOCALAPPDATA%\Programs\Sloth. The owner's own
 # pronunciations file is kept. It asks nothing and needs no administrator rights. Windows PowerShell 5.1.
+#
+# Every message is in Portuguese when the user's Windows display language is Portuguese and in English
+# otherwise; SLOTH_LANG set to pt or en overrides that, as it does for the program. This file is UTF-8 with
+# a byte order mark, so its Portuguese is written as it is read.
 
 $ErrorActionPreference = 'Stop'
+
+# 'pt' when the user's display language is Portuguese (any country), 'en' for any other; SLOTH_LANG set to
+# pt or en wins, and any other value of it is ignored.
+function Get-MessageLanguage {
+    $forced = ([string]$env:SLOTH_LANG).Trim().ToLowerInvariant()
+    if ($forced -eq 'pt' -or $forced -eq 'en') { return $forced }
+    try { if ((Get-UICulture).Name -like 'pt*') { return 'pt' } } catch { }
+    return 'en'
+}
+$messageLanguage = Get-MessageLanguage
+
+# Each message is given in both languages; the one in the chosen language comes back.
+function T([string]$Portuguese, [string]$English) {
+    if ($messageLanguage -eq 'en') { return $English }
+    return $Portuguese
+}
 
 function Say([string]$Text) { Write-Host $Text }
 
@@ -31,7 +51,7 @@ function Uninstall-Sloth {
     }
     foreach ($p in $found) {
         Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-        $removed.Add("o Sloth que estava aberto (processo $($p.ProcessId)) foi fechado")
+        $removed.Add(((T 'o Sloth que estava aberto (processo {0}) foi fechado' 'the Sloth that was open (process {0}) was closed') -f $p.ProcessId))
     }
     if ($found) { Start-Sleep -Seconds 1 }
 
@@ -52,18 +72,18 @@ function Uninstall-Sloth {
             Remove-ItemProperty -Path $runKey -Name 'Sloth' -ErrorAction Stop
         } catch {
             $startupGone = $false
-            $left.Add('"Abrir com o Windows" (valor Sloth em HKCU\Software\Microsoft\Windows\CurrentVersion\Run)')
+            $left.Add((T '"Abrir com o Windows" (valor Sloth em HKCU\Software\Microsoft\Windows\CurrentVersion\Run)' '"Start with Windows" (the Sloth value in HKCU\Software\Microsoft\Windows\CurrentVersion\Run)'))
         }
     }
-    if ($hadStartup -and $startupGone) { $removed.Add('"Abrir com o Windows" foi desligado') }
+    if ($hadStartup -and $startupGone) { $removed.Add((T '"Abrir com o Windows" foi desligado' '"Start with Windows" was turned off')) }
 
-    Remove-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk') 'o atalho "Sloth" do menu Iniciar' $removed $left
-    Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') 'os arquivos da voz e o registro de funcionamento, sloth.log (a pasta %LOCALAPPDATA%\Sloth)' $removed $left
-    Remove-Path $venv 'as bibliotecas (a pasta .venv)' $removed $left
+    Remove-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk') (T 'o atalho "Sloth" do menu Iniciar' 'the "Sloth" shortcut in the Start menu') $removed $left
+    Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') (T 'os arquivos da voz e o registro de funcionamento, sloth.log (a pasta %LOCALAPPDATA%\Sloth)' 'the voice files and the log, sloth.log (the folder %LOCALAPPDATA%\Sloth)') $removed $left
+    Remove-Path $venv (T 'as bibliotecas (a pasta .venv)' 'the libraries (the .venv folder)') $removed $left
 
     $data = Join-Path $env:APPDATA 'Sloth'
-    Remove-Path (Join-Path $data 'config.json') 'as configurações (config.json)' $removed $left
-    Remove-Path (Join-Path $data 'ultima-leitura.txt') 'a última leitura (ultima-leitura.txt)' $removed $left
+    Remove-Path (Join-Path $data 'config.json') (T 'as configurações (config.json)' 'the settings (config.json)') $removed $left
+    Remove-Path (Join-Path $data 'ultima-leitura.txt') (T 'a última leitura (ultima-leitura.txt)' 'the last reading (ultima-leitura.txt)') $removed $left
 
     # The folder of an install made from the web goes too. It cannot go from inside itself: leave first.
     $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sloth'
@@ -73,51 +93,51 @@ function Uninstall-Sloth {
         # process keeps the folder in use and Windows refuses to delete it.
         Set-Location $env:TEMP
         [Environment]::CurrentDirectory = $env:TEMP
-        Remove-Path $root 'a pasta do programa' $removed $left
+        Remove-Path $root (T 'a pasta do programa' 'the program folder') $removed $left
     }
 
     Write-Host ''
     if ($removed.Count -gt 0) {
-        Say 'Foi removido:'
+        Say (T 'Foi removido:' 'Removed:')
         foreach ($item in $removed) { Say "  - $item" }
     } else {
-        Say 'Não havia nada para remover.'
+        Say (T 'Não havia nada para remover.' 'There was nothing to remove.')
     }
     if ($left.Count -gt 0) {
         Write-Host ''
-        Write-Host 'Não consegui remover (talvez algo ainda esteja aberto; feche e rode de novo):' -ForegroundColor Yellow
+        Write-Host (T 'Não consegui remover (talvez algo ainda esteja aberto; feche e rode de novo):' 'I could not remove (something may still be open; close it and run this again):') -ForegroundColor Yellow
         foreach ($item in $left) { Write-Host "  - $item" -ForegroundColor Yellow }
     }
     if ($inProgramsFolder -and (Test-Path -LiteralPath $root)) {
-        Write-Host "Sobrou a pasta $root; pode apagá-la à mão." -ForegroundColor Yellow
+        Write-Host ((T 'Sobrou a pasta {0}; pode apagá-la à mão.' 'The folder {0} was left behind; you can delete it by hand.') -f $root) -ForegroundColor Yellow
     } elseif (-not $inProgramsFolder) {
-        Say "A pasta do projeto ($root) não foi apagada; apague-a à mão se quiser."
+        Say ((T 'A pasta do projeto ({0}) não foi apagada; apague-a à mão se quiser.' 'The project folder ({0}) was not deleted; delete it by hand if you want.') -f $root)
     }
 
     # The libraries in .venv are links into uv's cache, so removing .venv frees almost nothing. uv, its cache
     # and any Python it downloaded stay: the person may use uv for other things, so they are not touched.
     Write-Host ''
-    Say 'Continuam no computador, porque você pode usar o uv para outras coisas:'
-    Say '  - o uv e o cache dele (cerca de 2 GB, é onde as bibliotecas realmente ficam)'
-    Say '  - o Python que o uv tenha baixado'
-    Say 'Para apagar tudo isso, no PowerShell:'
+    Say (T 'Continuam no computador, porque você pode usar o uv para outras coisas:' 'These stay on the computer, because you may use uv for other things:')
+    Say (T '  - o uv e o cache dele (cerca de 2 GB, é onde as bibliotecas realmente ficam)' '  - uv and its cache (about 2 GB, which is where the libraries really are)')
+    Say (T '  - o Python que o uv tenha baixado' '  - any Python that uv downloaded')
+    Say (T 'Para apagar tudo isso, no PowerShell:' 'To delete all of it, in PowerShell:')
     Say '  uv cache clean'
     Say '  Remove-Item -Recurse -Force (uv python dir)'
     Say '  Remove-Item "$env:USERPROFILE\.local\bin\uv.exe", "$env:USERPROFILE\.local\bin\uvx.exe", "$env:USERPROFILE\.local\bin\uvw.exe"'
-    Say '(rode os comandos nessa ordem: o uv precisa existir para limpar o próprio cache.)'
+    Say (T '(rode os comandos nessa ordem: o uv precisa existir para limpar o próprio cache.)' '(run the commands in this order: uv has to exist to clean its own cache.)')
 
     $mine = Join-Path $data 'pronuncias.txt'
     Write-Host ''
     if (Test-Path -LiteralPath $mine) {
-        Say "Guardei o seu arquivo de pronúncias: $mine"
+        Say ((T 'Guardei o seu arquivo de pronúncias: {0}' 'I kept your pronunciations file: {0}') -f $mine)
     } else {
-        Say "Se um dia você ensinar pronúncias, o arquivo fica em $mine e a desinstalação não o apaga."
+        Say ((T 'Se um dia você ensinar pronúncias, o arquivo fica em {0} e a desinstalação não o apaga.' 'If you ever teach pronunciations, the file will be {0} and uninstalling does not delete it.') -f $mine)
     }
 }
 
 try {
     Uninstall-Sloth
 } catch {
-    Write-Host "Não deu certo: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ((T 'Não deu certo: {0}' 'It did not work: {0}') -f $_.Exception.Message) -ForegroundColor Red
     exit 1
 }
