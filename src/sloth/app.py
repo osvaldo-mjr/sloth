@@ -312,7 +312,7 @@ def _start(tray) -> Callable[[], None]:
     from sloth.last_reading import drop_if_not_kept, write_last_reading
     from sloth.models import voice_files
     from sloth.pronunciation_screen import Screen
-    from sloth.pronunciation_window import PronunciationWindow
+    from sloth.pronunciation_window import Window
     from sloth.shortcuts import Shortcuts
     from sloth.tray import menu_entries, open_last_reading, open_pronunciations
     from sloth.voice.engine import KokoroEngine
@@ -321,6 +321,7 @@ def _start(tray) -> Callable[[], None]:
     from sloth.win import startup
     from sloth.win.keys import HotkeyListener
     from sloth.win.power import never_throttle
+    from sloth.window_thread import WindowThread
 
     never_throttle()
     config_path = paths.config_file()
@@ -344,20 +345,23 @@ def _start(tray) -> Callable[[], None]:
                     on_error=lambda error: reader_holder[0].on_error(error))
 
     table = PronunciationTable(paths.pronunciations_file(), tray.notify)
-    window = PronunciationWindow(
-        lambda: Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
-                       lambda segments: reader.start(segments, settings.speed)),
+    windows = WindowThread()
+    show_pronunciations = windows.add(
+        "pronunciations",
+        lambda toplevel, scale: Window(toplevel, Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
+                                                        lambda segments: reader.start(segments, settings.speed)),
+                                       scale),
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
     app = App(settings, reader, capture_for(settings, "hotkey"), table, tray.notify, beep,
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current, name: save_setting(config_path, current, name),
               capture_word=capture_for(settings, "pronunciation_hotkey"),
-              open_pronunciations=window.show)
+              open_pronunciations=show_pronunciations)
     reader_holder.append(app)
     tray.set_menu(lambda: menu_entries(
         settings, engine_voices(engine), startup_enabled(startup.enabled),
         app.set_speed, app.set_voice,
-        window.show,
+        show_pronunciations,
         lambda: open_last_reading(paths.last_reading_file(), tray.notify),
         lambda: startup.set_enabled(not startup_enabled(startup.enabled)),
         tray.stop,
@@ -370,7 +374,7 @@ def _start(tray) -> Callable[[], None]:
     shortcuts.start()
 
     def stop() -> None:
-        window.stop()
+        windows.stop()
         shortcuts.stop()
         reader.shutdown()
 
