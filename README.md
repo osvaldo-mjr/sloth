@@ -42,11 +42,13 @@ To pause a reading, press **Ctrl+Alt+P**; press it again and the reading goes on
 
 The program waits up to 1.5 seconds for the shortcut's keys to be released. If they are still held after that, it plays a short tone and reads nothing.
 
-If nothing is selected, or the selection has nothing to say, a short tone plays and nothing is read. With nothing selected the tone comes a second and a half after the press: that is how long the program in front is given to copy the selection, because some are slow at it (Claude Code in a WSL terminal copies by starting PowerShell). A reading never waits that long: it starts as soon as the copy arrives.
+If nothing is selected, or the selection has nothing to say, a short tone plays and nothing is read. The tone comes half a second after the press: that is how long the program in front is given to copy the selection. A reading never waits that long: it starts as soon as the copy arrives.
+
+Some programs copy the selection by themselves and answer nothing when asked to copy: Claude Code's full-screen terminal copies what you select when you let go of the mouse. So when the press copies nothing, and another program put something on the clipboard in the 30 seconds before the press, that is what is read, and the clipboard is left as it is. It also means that, in any program, a press with nothing selected just after a copy of your own reads that copy instead of sounding the tone.
 
 Any of the three shortcuts can be changed in the **Shortcuts** (*Atalhos*) window, from the tray menu (see "Change a shortcut" below).
 
-To fix how a word is said, select it and press **Ctrl+Alt+F**. The pronunciations window opens on that word, with the spelling it has today on the right when it has one, and the keyboard there, ready for you to type a new spelling, hear it and save it (see "Teach a pronunciation" below). It does not stop or start a reading. A selection of more than one line or more than 40 characters is not taken as a word: the window opens with the left field empty. With nothing selected, or with its keys still held after 1.5 seconds, it opens as the menu item opens it, and no tone plays; with nothing selected it opens a second and a half after the press, the same wait for a copy.
+To fix how a word is said, select it and press **Ctrl+Alt+F**. The pronunciations window opens on that word, with the spelling it has today on the right when it has one, and the keyboard there, ready for you to type a new spelling, hear it and save it (see "Teach a pronunciation" below). It does not stop or start a reading. A selection of more than one line or more than 40 characters is not taken as a word: the window opens with the left field empty. With nothing selected, or with its keys still held after 1.5 seconds, it opens as the menu item opens it, and no tone plays. Like a reading, it takes what another program copied in the 30 seconds before the press when the press itself copies nothing.
 
 ### Three things to know
 

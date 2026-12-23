@@ -210,15 +210,88 @@ def test_copy_that_arrives_late_within_the_wait_is_seen():
     assert clipboard.formats == BEFORE
 
 
-def test_a_copy_made_by_a_slow_program_lands_within_the_wait_a_press_gives_it():
-    # Claude Code in a WSL terminal copies through PowerShell, which on 2026-12-23 took 304 to 783 ms from WSL just to
-    # reach the point of setting the clipboard. A press that waited 0.5 s read nothing there.
+class FakeLastCopy:
+    """Says how long ago another program changed the clipboard, and records what it is told and when it is asked."""
+
+    def __init__(self, age: float | None) -> None:
+        self._age = age
+        self.asked: list[str] = []
+        self.ours: list[int] = []
+
+    def look(self) -> None:
+        self.asked.append("look")
+
+    def age(self) -> float | None:
+        self.asked.append("age")
+        return self._age
+
+    def mine(self, sequence: int) -> None:
+        self.ours.append(sequence)
+
+
+COPIED = [(CF_UNICODETEXT, "do terminal\0".encode("utf-16-le"))]
+
+
+def test_a_press_that_copies_nothing_reads_what_another_program_copied_a_moment_before():
+    # Claude Code's full-screen interface copies the selection itself when the mouse is let go, and answers nothing
+    # to the copy chord: on 2026-12-23 the selection was on the clipboard and the press read nothing.
+    clipboard = FakeClipboard(COPIED)
+    clock = FakeTime()
+    last_copy = FakeLastCopy(age=4.0)
+    assert capture(clipboard, lambda: None, clock, wait=0.5, last_copy=last_copy) == Captured(html=None, text="do terminal")
+    assert clipboard.restored == [] and clipboard.formats == COPIED  # the clipboard is theirs: nothing is put back
+    assert abs(clock.now - 0.5) < 1e-6  # the window was still given its whole wait to copy
+    assert last_copy.asked[:2] == ["look", "age"]  # asked at the press, after a look of its own
+
+
+def test_a_copy_made_too_long_before_the_press_is_not_read():
+    clipboard = FakeClipboard(COPIED)
+    assert capture(clipboard, lambda: None, wait=0.5, last_copy=FakeLastCopy(age=31.0)) is None
+    assert clipboard.reads == []
+
+
+def test_a_clipboard_nobody_was_seen_changing_is_not_read():
+    clipboard = FakeClipboard(COPIED)
+    assert capture(clipboard, lambda: None, wait=0.5, last_copy=FakeLastCopy(age=None)) is None
+    assert clipboard.reads == []
+
+
+def test_a_window_that_copies_is_read_and_not_the_copy_made_before_it():
+    clipboard = FakeClipboard(COPIED)
+    last_copy = FakeLastCopy(age=2.0)
+    result = capture(clipboard, lambda: clipboard.copy(None, "a seleção"), wait=0.5, last_copy=last_copy)
+    assert result == Captured(html=None, text="a seleção")
+    assert clipboard.formats == COPIED
+
+
+def test_putting_the_clipboard_back_is_named_as_a_write_of_our_own():
+    clipboard = FakeClipboard(BEFORE)
+    last_copy = FakeLastCopy(age=None)
+    capture(clipboard, lambda: clipboard.copy(None, "a seleção"), wait=0.5, last_copy=last_copy)
+    assert last_copy.ours == [clipboard.sequence]  # the number the clipboard was left with, the window's copy before it
+
+
+def test_a_late_copy_put_back_is_named_as_a_write_of_our_own():
     clipboard = FakeClipboard(BEFORE)
     clock = FakeTime()
-    send = lambda: clock.at.append((1.2, lambda: clipboard.copy(None, "do terminal")))
-    assert capture(clipboard, send, clock) == Captured(html=None, text="do terminal")
-    assert abs(clock.now - 1.2) < 1e-6
-    assert clipboard.formats == BEFORE
+    last_copy = FakeLastCopy(age=None)
+    send = lambda: clock.at.append((0.8, lambda: clipboard.copy(None, "lento")))
+    capture(clipboard, send, clock, wait=0.5, grace=1.0, watch_sleep=clock.sleep, last_copy=last_copy)
+    assert clipboard.formats == BEFORE and last_copy.ours == [clipboard.sequence]
+
+
+def test_reading_an_earlier_copy_is_logged_without_what_was_copied(caplog):
+    clipboard = FakeClipboard([(CF_UNICODETEXT, "segredo\0".encode("utf-16-le"))])
+    with caplog.at_level(logging.INFO, logger="sloth.capture"):
+        capture(clipboard, lambda: None, wait=0.5, last_copy=FakeLastCopy(age=4.4))
+    assert "copied 4 s before the press is read" in caplog.text and "segredo" not in caplog.text
+
+
+def test_a_press_waits_half_a_second_for_the_copy_unless_told_otherwise():
+    clipboard = FakeClipboard(BEFORE)
+    clock = FakeTime()
+    assert capture(clipboard, lambda: None, clock) is None
+    assert abs(clock.now - 0.5) < 1e-6
 
 
 def test_how_long_the_copy_took_is_logged_without_what_was_copied(caplog):

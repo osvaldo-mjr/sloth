@@ -321,7 +321,9 @@ def main() -> int:
 def _start(tray) -> Callable[[], None]:
     """Everything between the tray and its loop: settings, voice, reader, the pronunciations and shortcuts windows,
     menu and the shortcuts. Returns what stops them."""
+    from sloth.capture import capture_selection
     from sloth.config import load_settings, save_setting, write_defaults
+    from sloth.last_copy import LastCopy
     from sloth.last_reading import drop_if_not_kept, write_last_reading
     from sloth.models import voice_files
     from sloth.pronunciation_screen import Screen
@@ -333,7 +335,7 @@ def _start(tray) -> Callable[[], None]:
     from sloth.voice.engine import KokoroEngine
     from sloth.voice.player import Player
     from sloth.voice.reader import Reader
-    from sloth.win import startup
+    from sloth.win import clipboard, startup
     from sloth.win.keys import HotkeyListener
     from sloth.win.power import never_throttle
     from sloth.window_thread import WindowThread
@@ -367,10 +369,15 @@ def _start(tray) -> Callable[[], None]:
                                                         lambda segments: reader.start(segments, settings.speed)),
                                        scale),
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
-    app = App(settings, reader, capture_for(settings, "hotkey"), table, tray.notify, beep,
+    # A program that copies the selection by itself answers nothing to the copy chord: both captures are told when
+    # the clipboard was last changed, so a press right after such a copy reads it.
+    last_copy = LastCopy(clipboard.sequence_number)
+    last_copy.start()
+    capture = functools.partial(capture_selection, last_copy=last_copy)
+    app = App(settings, reader, capture_for(settings, "hotkey", capture), table, tray.notify, beep,
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current, name: save_setting(config_path, current, name),
-              capture_word=capture_for(settings, "pronunciation_hotkey"),
+              capture_word=capture_for(settings, "pronunciation_hotkey", capture),
               open_pronunciations=show_pronunciations)
     reader_holder.append(app)
     shortcuts = Shortcuts(settings, HotkeyListener, {"hotkey": app.on_hotkey,
@@ -399,6 +406,7 @@ def _start(tray) -> Callable[[], None]:
     def stop() -> None:
         windows.stop()
         shortcuts.stop()
+        last_copy.stop()
         reader.shutdown()
 
     return stop

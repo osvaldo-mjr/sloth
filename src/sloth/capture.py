@@ -1,4 +1,5 @@
-"""Getting the selection without the person copying it: copy it ourselves, read it, and give the clipboard back."""
+"""Getting the selection without the person copying it: copy it ourselves, read it, and give the clipboard back. When
+the window in front answers nothing to our copy and had just copied the selection by itself, that copy is read."""
 
 import logging
 import threading
@@ -11,11 +12,14 @@ _POLL = 0.01  # seconds between looks at the clipboard's sequence number while w
 _GRACE_POLL = 0.05  # the same, while watching for a copy that arrives after the wait
 _RESTORE_ATTEMPTS = 4  # each one waits up to 250 ms for the clipboard, about 1 s in all
 # How long a press waits for the window's copy to land. A reading starts as soon as it lands, so the length is paid
-# only by a press on nothing, whose short tone comes this much later. It was 0.5 s until 2026-12-23, when a selection
-# inside Claude Code in a WSL terminal was not read: that program copies by starting PowerShell from WSL, and on that
-# day PowerShell took 304 to 783 ms (five runs) just to reach the point of setting the clipboard. 1.5 s is about
-# twice the slowest of those.
-_WAIT = 1.5
+# only by a press that copies nothing. For some minutes on 2026-12-23 it was 1.5 s, on the guess that Claude Code in a
+# WSL terminal copied too late; the log line below showed no copy landing in 2.5 s there, so the guess was wrong and
+# the wait is what it was. What that program needs is `last_copy`.
+_WAIT = 0.5
+# How long before a press another program's copy still counts as the selection, in seconds. A choice, not a
+# measurement: long enough to select, look at the screen and press; short enough that a press on nothing does not
+# read aloud something copied for another purpose a while ago.
+_RECENT = 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,8 +32,28 @@ def _in_background(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name="sloth-late-copy", daemon=True).start()
 
 
+class _NamingOurWrites:
+    """The clipboard, with every write of ours named to `last_copy`, so that putting the clipboard back is never taken
+    for a copy somebody made. Everything else is the clipboard's own."""
+
+    def __init__(self, clipboard, last_copy) -> None:
+        self._clipboard = clipboard
+        self._last_copy = last_copy
+
+    def __getattr__(self, name: str):
+        return getattr(self._clipboard, name)
+
+    def restore(self, saved: list[tuple[int, bytes]]) -> None:
+        try:
+            self._clipboard.restore(saved)
+        finally:
+            # Also when it failed half way: whatever number the clipboard has now is not a copy to read later.
+            self._last_copy.mine(self._clipboard.sequence_number())
+
+
 def capture_selection(clipboard=None, send_copy=None, wait: float = _WAIT, sleep=time.sleep, grace: float = 1.0,
-                      spawn: Callable[[Callable[[], None]], None] = _in_background, watch_sleep=time.sleep) -> Captured | None:
+                      spawn: Callable[[Callable[[], None]], None] = _in_background, watch_sleep=time.sleep,
+                      last_copy=None) -> Captured | None:
     """The selection in the foreground window, or None when nothing was selected or the clipboard could not be used.
 
     What was on the clipboard before is put back whenever the copy happened, and is never touched when it did not.
@@ -37,12 +61,23 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = _WAIT, sleep
     `sleep` is also the clock of the wait: the time slept is counted, the system clock is not read. A copy that lands
     after the wait is never read, and for `grace` seconds more a watch handed to `spawn`, on `watch_sleep`, puts the
     clipboard back under it. A capture that reads while an earlier press's copy is still in flight watches as well.
+
+    `last_copy` (a `sloth.last_copy.LastCopy`) knows when another program last changed the clipboard. With it, a press
+    whose chord copies nothing reads what is on the clipboard when that change is no older than `_RECENT` seconds at
+    the press: a program that copies the selection by itself and answers nothing to the chord. The clipboard is then
+    left as it is, since nothing of ours went on it.
     """
     if clipboard is None:
         from sloth.win import clipboard
     if send_copy is None:
         from sloth.win.keys import send_copy
     from sloth.win.clipboard import ClipboardBusy
+
+    copied_before: float | None = None  # how long before this press another program changed the clipboard
+    if last_copy is not None:
+        last_copy.look()  # the watch looks twice a second: a copy made just before the press may not have been seen
+        copied_before = last_copy.age()
+        clipboard = _NamingOurWrites(clipboard, last_copy)
 
     # An earlier press may still have a copy in flight. What already landed of it is put back now, before this capture
     # keeps the clipboard as it finds it; what has not landed yet is counted, so this capture's watch covers it too.
@@ -79,7 +114,16 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = _WAIT, sleep
         # after the wait. Nothing is read then, but its copy would leave the clipboard holding the selection instead
         # of what was copied before, and nothing would ever put that back. So the watch does.
         _LateCopy.watch(clipboard, saved, before, copies, grace, spawn, watch_sleep, ClipboardBusy)
-        return None
+        if copied_before is None or copied_before > _RECENT:
+            return None
+        # The window copied nothing, and another program changed the clipboard a moment before the press: that is the
+        # selection, copied by the program itself. The watch above still puts this back under a copy that comes late.
+        _log.info("nothing was copied by the chord: what was copied %d s before the press is read", copied_before)
+        try:
+            html, text = clipboard.read_html(), clipboard.read_text()
+        except ClipboardBusy:
+            return None
+        return Captured(html=html, text=text) if text and text.strip() else None
 
     try:
         html, text = clipboard.read_html(), clipboard.read_text()
