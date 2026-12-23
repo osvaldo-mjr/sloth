@@ -1,12 +1,12 @@
 # Sloth
 
-Reads aloud the text you select, in Brazilian Portuguese, with a neural voice (Kokoro, voice Dora) that runs on an NVIDIA graphics card. You select text in any program, press **Ctrl+Shift+Space** and listen; press it again to stop.
+Reads aloud the text you select with a neural voice (Kokoro) that runs on an NVIDIA graphics card: Brazilian Portuguese in the voice Dora, and a passage written in English in an English voice, Heart to start with. You select text in any program, press **Ctrl+Shift+Space** and listen; press it again to stop.
 
 **Free, as is, no warranty.**
 
 It was made for one person's use and is here as it is: it may not suit your case, it may have defects, and nobody promises to fix them. The license is MIT, and its text is in `LICENSE`.
 
-**The voice speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. What you read on screen follows the Windows display language: the tray menu, the pronunciations and shortcuts windows, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
+**The voices speak Portuguese and English.** A passage in Portuguese is read by the Portuguese voice and a passage in English by the English one (see "English passages" below); a passage in any other language is read as Portuguese. What you read on screen follows the Windows display language: the tray menu, the pronunciations and shortcuts windows, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
 
 ## What you need
 
@@ -57,18 +57,27 @@ To fix how a word is said, select it and press **Ctrl+Alt+F**. The pronunciation
 The program lives in the tray, near the clock. To open it again after closing it, use the **Sloth** shortcut in the Start menu. The tray menu has:
 
 - **Speed** (*Velocidade*): starts at 1.3.
-- **Voice** (*Voz*): among the Portuguese voices the model includes.
+- **Voice** (*Voz*): the voice that reads Portuguese, among the Portuguese voices the model includes.
+- **Voice for English** (*Voz para inglês*): the voice that reads a passage written in English, among the 28 American and British voices the model includes, the one in use marked. The first entry, **None: read everything with the Portuguese voice** (*Nenhuma: ler tudo com a voz em português*), turns English reading off.
 - **Open pronunciations** (*Abrir as pronúncias*): opens the window where you teach the voice how to say a word (see below).
 - **Shortcuts** (*Atalhos*): opens the window where you change the three shortcuts (see below).
 - **See the last reading** (*Ver a última leitura*): what was copied and what was said.
 - **Start with Windows** (*Abrir com o Windows*): turns it on and off.
 - **Quit** (*Sair*).
 
-The text is prepared before it is read: a pause at each line break, list item, heading and paragraph; list markers are not read and numbers are; emoji and decorations are not read; a block of code becomes "trecho de código" ("code snippet"); a table is read row by row.
+The text is prepared before it is read: a pause at each line break, list item, heading and paragraph; list markers are not read and numbers are; emoji and decorations are not read; a block of code becomes "trecho de código" ("code snippet"), or "code block" in an English passage; a table is read row by row.
 
-The voice cannot lower its tone for an aside as a person does, so some marks are said in words. An aside in parentheses is announced as "abre parênteses ... fecha parênteses" ("open parenthesis ... close parenthesis"); `f(x)`, `file(s)`, a list marker such as `a)` or `(1)`, and a smiley are left alone. A quotation of four words or more is announced as "abre aspas ... fecha aspas" ("open quote ... close quote"), and a quoted word, button name or term of up to three words is read as it is. A dash is a breath and is never named.
+The voice cannot lower its tone for an aside as a person does, so some marks are said in words. In a Portuguese passage, an aside in parentheses is announced as "abre parênteses ... fecha parênteses" ("open parenthesis ... close parenthesis"); `f(x)`, `file(s)`, a list marker such as `a)` or `(1)`, and a smiley are left alone. A quotation of four words or more is announced as "abre aspas ... fecha aspas" ("open quote ... close quote"), and a quoted word, button name or term of up to three words is read as it is. A dash is a breath and is never named.
 
-In this version the voice reads everything in the Portuguese voice, English included.
+### English passages
+
+The language is told block by block: a paragraph, a heading, a list item or a table row is read whole in one language, so the voice changes only where the text already pauses, never inside a paragraph. An English sentence quoted inside a Portuguese paragraph is read by the Portuguese voice.
+
+A block is told by the small words each language cannot do without ("the, of, and, is, with" against "o, de, que, não, para"), and accented letters count for Portuguese. An English noun in a Portuguese sentence is not one of those words, so "fiz o deploy do build no GitHub" stays Portuguese. Portuguese wins a doubt: English needs clear evidence. A block too short to say, such as a heading of two words, a short list item or a block of code, takes the language of its neighbours: the block before it, or, for a heading, the block after it, which is what a heading belongs to. A selection of one to three words is read in Portuguese.
+
+An English passage has the same things taken out as a Portuguese one: emoji, decorations, markdown, addresses and list markers. What is said in words is said in English: an amount of money ("$9,000" is "9000 dollars", "$2.5M" is "2.5 million dollars", and euros, pounds and reais alike), a date, month first ("12/25/2026" and "2026-12-25" are "December 25, 2026"), an aside in parentheses ("open parenthesis ... close parenthesis"), a quotation of four words or more ("quote ... end quote") and a block of code ("code block"). Clock times, sizes and other numbers are left as written, which the English voice reads right. There is no English pronunciation table: the pronunciations you teach are Portuguese spellings, and they apply to Portuguese passages only.
+
+To read everything with the Portuguese voice, as before English was read, choose **None** in **Voice for English**, or set `english_voice` to `""`.
 
 ### Settings
 
@@ -78,7 +87,8 @@ The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting valu
 |---|---|---|
 | `speed` | a number from 0.5 to 2.0 (speech speed) | `1.3` |
 | `voice` | the name of a Portuguese voice in the model | `"pf_dora"` |
-| `language` | the voice's language | `"pt-br"` |
+| `english_voice` | the name of an English voice in the model (`af_` and `am_` are American, `bf_` and `bm_` British), or `""` to read everything with the Portuguese voice | `"af_heart"` |
+| `language` | the Portuguese voice's language, as the phonemizer names it; an English voice is read as British English when its name starts with `b` and as American English otherwise | `"pt-br"` |
 | `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory; a reading left paused this long is stopped | `5` |
 | `hotkey` | the shortcut that reads the selection and stops the reading, for example `"ctrl+shift+space"`: one key (a letter, a digit, `f1` to `f24`, `space`, `enter`, `tab`, `esc`, `backspace`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `up`, `right` or `down`) with at least one of `ctrl`, `alt`, `shift` and `win`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
 | `pronunciation_hotkey` | the shortcut that opens the pronunciations window on the selected word, written like `hotkey` | `"ctrl+alt+f"` |
@@ -99,7 +109,7 @@ Example, to make paragraph pauses shorter:
 }
 ```
 
-Changes to speed and voice made from the tray menu, and to the shortcuts made in the **Shortcuts** window, are also written to this file, one key at a time, so an edit of your own to the other keys is kept.
+Changes to the speed and the two voices made from the tray menu, and to the shortcuts made in the **Shortcuts** window, are also written to this file, one key at a time, so an edit of your own to the other keys is kept.
 
 The language of the menu and the messages is not in this file: to see the other one, set the environment variable `SLOTH_LANG` to `pt` or `en` before Sloth opens (any other value is ignored).
 
@@ -121,9 +131,9 @@ If the window cannot be drawn on some computer, the menu item opens `config.json
 
 ### Teach a pronunciation
 
-**Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window; **Ctrl+Alt+F** opens it on the word you selected. When the text has the word on the left, the voice reads what is on the right. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
+**Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window; **Ctrl+Alt+F** opens it on the word you selected. When the text has the word on the left, the voice reads what is on the right; this applies to Portuguese passages, and an English passage is read without these pronunciations. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
 
-- **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading would say it now.
+- **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading of Portuguese would say it now, even when the words are English.
 - **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, paused or not, as a new reading does.
 - **Save** (*Guardar*), or Enter: keeps the pair. A word that comes with Sloth and is saved becomes yours, and your spelling is the one used. Once it is kept, both fields are emptied, the keyboard goes to the left field for the next word, and the last line says what was saved (**Saved: application**, *Guardado: application*); the word is in the list. A pair that cannot be saved stays in the fields, with the reason on the last line.
 - **Remove** (*Remover*): takes your word away. If the word also comes with Sloth, its spelling comes back; a word that only comes with Sloth cannot be removed.
@@ -201,8 +211,8 @@ This list is only a courtesy: each project's own license applies, not what is wr
 
 ## What may come later
 
-Recognising the language of each passage and reading English with a second voice. It does not exist today.
+English that reads badly becomes a rule and a test case when it is reported, as Portuguese did; an English pronunciation table may come that way. Only Portuguese and English are told apart.
 
 ## How it was designed
 
-The full design and the reasons for each decision are in `docs/superpowers/specs/2026-12-22-sloth-design.md`.
+The full design and the reasons for each decision are in `docs/superpowers/specs/2026-12-22-sloth-design.md`, and English reading in `docs/superpowers/specs/2026-12-23-english-voice-design.md`.

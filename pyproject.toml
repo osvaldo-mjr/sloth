@@ -1,7 +1,7 @@
 [project]
 name = "sloth"
 version = "0.1.0"
-description = "Reads the selected text aloud in Portuguese, with a neural voice on the video card."
+description = "Reads the selected text aloud with a neural voice on the video card: Portuguese, and English passages in an English voice."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
