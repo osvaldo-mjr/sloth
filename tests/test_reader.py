@@ -1,4 +1,5 @@
-"""Reader against a fake engine, a fake player and a fake timer: order, stop, replacement, look-ahead, idle unload, errors, voice."""
+"""Reader against a fake engine, a fake player and a fake timer: order, stop, pause, replacement, look-ahead, idle unload,
+errors, voice."""
 
 import logging
 import threading
@@ -404,3 +405,329 @@ def test_shutdown_leaves_no_thread_alive():
     reader.shutdown()
     assert {t for t in threading.enumerate() if t.name.startswith("sloth-")} <= before
     assert engine.unloads >= 1
+
+
+# Pause: a stretch of tests driven by a player whose every write is held until the test lets it through.
+
+class SizedEngine(FakeEngine):
+    """Ten samples per character, so each segment's sound can be told apart in the player's log."""
+
+    def speak(self, text, speed):
+        super().speak(text, speed)
+        return np.zeros(10 * len(text), dtype=np.float32)
+
+
+class HeldPlayer:
+    """Every write is held until `release` lets it finish or `stop` cuts it, as the real player's abort cuts a write in
+    flight; a write asked for while stopped is refused at once. `log` holds every call in order, with the test's own
+    marks among them, so what sounded before and after a mark is read from one list."""
+
+    def __init__(self):
+        self.log = []
+        self.writing = None  # the write in flight
+        self.fail_next = False
+        self.free = False  # every write passes without waiting
+        self._stopped = False
+        self._releases = 0
+        self._changed = threading.Condition()
+
+    def _write(self, call):
+        with self._changed:
+            if self.fail_next:
+                self.fail_next = False
+                raise OSError("device lost")
+            if self._stopped:
+                self.log.append(("refused",) + call)
+                return False
+            self.log.append(call)
+            self.writing = call
+            self._changed.notify_all()
+            while not (self._stopped or self.free or self._releases):
+                self._changed.wait()
+            self.writing = None
+            self._changed.notify_all()
+            if self._stopped:
+                return False
+            if not self.free:
+                self._releases -= 1
+            return True
+
+    def play(self, samples):
+        return self._write(("play", len(samples)))
+
+    def silence(self, ms):
+        return self._write(("silence", ms))
+
+    def stop(self):
+        with self._changed:
+            self._stopped = True
+            self.log.append("stop")
+            self._changed.notify_all()
+
+    def resume(self):
+        with self._changed:
+            self._stopped = False
+            self.log.append("resume")
+
+    def close(self):
+        with self._changed:
+            self.log.append("close")
+
+    def drain(self):
+        with self._changed:
+            self.log.append("drain")
+
+    def mark(self, note):
+        with self._changed:
+            self.log.append(note)
+
+    def release(self):
+        with self._changed:
+            self._releases += 1
+            self._changed.notify_all()
+
+    def let_everything_through(self):
+        with self._changed:
+            self.free = True
+            self._changed.notify_all()
+
+    def wait_writing(self, call):
+        with self._changed:
+            return self._changed.wait_for(lambda: self.writing == call, 2)
+
+    def wait_idle(self):
+        """Until no write is in flight: a cut write has returned to the reader."""
+        with self._changed:
+            return self._changed.wait_for(lambda: self.writing is None, 2)
+
+
+def held(errors=None, engine=None):
+    return make(engine or SizedEngine(), HeldPlayer(), errors)
+
+
+TWO = [S("a", Pause.SENTENCE), S("bb", Pause.END)]  # sounds of 10 and 20 samples
+
+
+def test_a_pause_cuts_the_sound_and_going_on_says_the_cut_segment_again_from_its_first_sample():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    assert reader.reading and reader.paused  # a paused reading is still the reading
+    player.mark("go on")
+    reader.go_on()
+    assert player.wait_writing(("play", 10))
+    assert not reader.paused
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["resume", ("play", 10), "stop", "go on",
+                          "resume", ("play", 10), ("silence", 250), ("play", 20), ("silence", 0), "drain"]
+    assert engine.spoken == ["a", "bb"]  # said again from the samples it had, not synthesized again
+    reader.shutdown()
+
+
+def test_a_pause_in_the_silence_after_a_segment_goes_on_with_the_next_segment():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    player.release()
+    assert player.wait_writing(("silence", 250))
+    reader.pause()
+    assert player.wait_idle()
+    player.mark("go on")
+    reader.go_on()
+    assert player.wait_writing(("play", 20))
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["resume", ("play", 10), ("silence", 250), "stop", "go on",
+                          "resume", ("play", 20), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_a_pause_before_the_first_sound_holds_the_reading_until_it_goes_on():
+    hold = threading.Event()
+    reader, engine, player = held(engine=SizedEngine(hold=hold))
+    reader.start(TWO, 1.3)
+    assert wait_for(lambda: reader._engine_lock.locked())  # the first segment is being synthesized
+    reader.pause()
+    hold.set()
+    assert wait_for(lambda: engine.spoken == ["a", "bb"])
+    assert reader.reading and reader.paused
+    player.mark("go on")
+    reader.go_on()
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["stop", "go on", "resume", ("play", 10), ("silence", 250), ("play", 20), ("silence", 0),
+                          "drain"]
+    reader.shutdown()
+
+
+def test_a_pause_and_a_go_on_before_the_cut_write_returns_still_say_the_segment_again():
+    # The player is told to play again by the reading's own thread once its cut write is back, never by the press: a
+    # resume landing while the write is still in flight would let it go on sounding from the middle of the segment.
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    with player._changed:  # the write cannot return while the test holds the player
+        reader.pause()
+        reader.go_on()
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["resume", ("play", 10), "stop",
+                          "resume", ("play", 10), ("silence", 250), ("play", 20), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_pausing_twice_or_going_on_while_sounding_changes_nothing():
+    reader, engine, player = held()
+    reader.go_on()  # nothing to go on with
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.go_on()
+    assert not reader.paused and player.log == ["resume", ("play", 10)]
+    reader.pause()
+    reader.pause()
+    assert reader.paused and player.log == ["resume", ("play", 10), "stop"]
+    reader.go_on()
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log.count(("play", 10)) == 2
+    reader.shutdown()
+
+
+def test_a_pause_with_nothing_being_read_does_nothing():
+    reader, engine, player = held()
+    reader.pause()
+    assert not reader.paused and player.log == [] and not FakeTimer.made
+    reader.start([S("a", Pause.END)], 1.3)
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    made = len(FakeTimer.made)
+    reader.pause()  # the reading has ended
+    assert not reader.paused and player.log[-1] == "drain" and len(FakeTimer.made) == made
+    reader.shutdown()
+
+
+def test_a_stop_while_paused_ends_the_reading_for_good():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.stop()
+    assert not reader.reading and not reader.paused
+    assert wait_for(lambda: reader._current.finished)
+    reader.go_on()  # the stopped reading does not come back
+    assert player.log == ["resume", ("play", 10), "stop", "stop"]  # no drain: a stopped reading does not drain
+    assert FakeTimer.made[-1].started and FakeTimer.made[-1].seconds == 300.0
+    reader.shutdown()
+
+
+def test_a_new_reading_replaces_a_paused_one():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.start([S("ccc", Pause.END)], 1.3)
+    assert not reader.paused  # the new reading is not paused
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["resume", ("play", 10), "stop", "stop", "resume", ("play", 30), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_an_engine_error_while_paused_ends_the_reading_as_it_would_while_sounding():
+    errors = []
+    engine = SizedEngine()
+    speak = engine.speak
+
+    def failing_on_the_second(text, speed):
+        if text == "bb":
+            raise GpuUnavailable("no card")
+        return speak(text, speed)
+
+    engine.speak = failing_on_the_second
+    reader, engine, player = held(errors, engine)
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    player.mark("go on")
+    reader.go_on()
+    player.let_everything_through()
+    assert wait_for(lambda: errors and not reader.reading)
+    # What was synthesized before the failure is still said, in order, then the error ends the reading.
+    assert player.log == ["resume", ("play", 10), "stop", "go on", "resume", ("play", 10), ("silence", 250)]
+    assert len(errors) == 1 and isinstance(errors[0], GpuUnavailable)
+    reader.shutdown()
+
+
+def test_a_device_that_fails_when_the_reading_goes_on_ends_it_with_the_error():
+    errors = []
+    reader, engine, player = held(errors)
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    player.fail_next = True
+    reader.go_on()
+    assert wait_for(lambda: errors and not reader.reading)
+    assert isinstance(errors[0], OSError)
+    reader.shutdown()
+
+
+def test_shutdown_while_paused_returns_and_leaves_no_thread_alive():
+    before = {t for t in threading.enumerate()}
+    reader, engine, player = held()
+    reader.start([S(str(i), Pause.SENTENCE) for i in range(100)], 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    quitting = threading.Thread(target=reader.shutdown)
+    quitting.start()
+    quitting.join(2)
+    assert not quitting.is_alive()
+    assert {t for t in threading.enumerate() if t.name.startswith("sloth-")} <= before
+    assert engine.unloads == 1
+
+
+def test_a_reading_left_paused_for_the_idle_time_is_stopped_and_the_engine_unloaded():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    timer = FakeTimer.made[-1]
+    assert timer.started and timer.seconds == 300.0
+    assert player.wait_idle()
+    assert wait_for(lambda: engine.spoken == ["a", "bb"])  # the synthesis ahead goes on while paused, up to its queue
+    timer.fn()
+    assert not reader.reading and not reader.paused
+    assert wait_for(lambda: engine.unloads == 1 and player.log[-1] == "close")
+    assert ("play", 10) not in player.log[2:] and "drain" not in player.log
+    reader.go_on()  # nothing to go on with
+    reader.start([S("ccc", Pause.END)], 1.3)  # the engine loads again for the next reading
+    player.let_everything_through()
+    assert wait_for(lambda: engine.spoken == ["a", "bb", "ccc"] and not reader.reading)
+    reader.shutdown()
+
+
+def test_going_on_cancels_the_idle_time_of_the_pause():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    first = FakeTimer.made[-1]
+    reader.go_on()
+    assert first.cancelled
+    assert player.wait_writing(("play", 10))
+    first.fn()  # it had already fired and was waiting for the lock
+    assert reader.reading and engine.unloads == 0
+    reader.pause()
+    second = FakeTimer.made[-1]
+    assert second is not first and second.started  # a second pause counts its own idle time
+    reader.go_on()
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    reader.shutdown()

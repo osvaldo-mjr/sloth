@@ -1,4 +1,5 @@
-"""Runs one reading at a time: synthesizes segments a few ahead of the sound, cuts it at once on stop, and unloads the engine after idle time."""
+"""Runs one reading at a time: synthesizes segments a few ahead of the sound, cuts it at once on stop or pause, goes on
+from the start of the segment a pause cut, and unloads the engine after idle time."""
 
 from __future__ import annotations
 
@@ -31,6 +32,12 @@ class _Reading:
         self.finished = False
         self.previous = previous
         self.thread: threading.Thread | None = None
+        # Guarded by Reader._control:
+        self.paused = False
+        # The player was stopped (by the reading before this one, or by a pause) and must be told to play again before
+        # this reading writes to it.
+        self.must_resume = True
+        self.left_paused = False  # stopped by the idle time while paused: the engine goes as soon as its thread is done
 
 
 class Reader:
@@ -59,8 +66,15 @@ class Reader:
 
     @property
     def reading(self) -> bool:
+        """True while a reading sounds and while it is paused: a paused reading is still the reading."""
         with self._control:
             return self._active(self._current)
+
+    @property
+    def paused(self) -> bool:
+        with self._control:
+            reading = self._current
+            return self._active(reading) and reading.paused
 
     @staticmethod
     def _active(reading: _Reading | None) -> bool:
@@ -73,8 +87,7 @@ class Reader:
             self._cancel_idle()
             previous = self._current
             if previous is not None and not previous.finished:
-                previous.cancel.set()
-                self._player.stop()
+                self._cancel(previous)
             reading = _Reading(previous)
             self._current = reading
             reading.thread = threading.Thread(
@@ -87,9 +100,32 @@ class Reader:
             reading = self._current
             if reading is None or reading.finished:
                 return
-            reading.cancel.set()
-            self._player.stop()
+            self._cancel(reading)
+            self._cancel_idle()  # a pause's idle time: the idle time counts from the stop
             self._arm_idle()
+
+    def pause(self) -> None:
+        """Cuts the sound and keeps the reading's place; the sound device is given back, as after a stop. Nothing when
+        nothing is being read or the reading is already paused. A reading left paused for the idle time is stopped."""
+        with self._control:
+            reading = self._current
+            if not self._active(reading) or reading.paused:
+                return
+            reading.paused = True
+            reading.must_resume = True
+            self._player.stop()
+            self._cancel_idle()
+            self._arm_idle()
+
+    def go_on(self) -> None:
+        """Goes on with a paused reading from the start of the segment the pause cut, or with the next segment when the
+        pause fell in the silence after one. Nothing when the reading is not paused."""
+        with self._control:
+            reading = self._current
+            if not self._active(reading) or not reading.paused:
+                return
+            reading.paused = False
+            self._cancel_idle()
 
     def warm_up(self) -> None:
         with self._control:
@@ -107,8 +143,7 @@ class Reader:
             self._cancel_idle()
             reading = self._current
             if reading is not None and not reading.finished:
-                reading.cancel.set()
-                self._player.stop()
+                self._cancel(reading)
             warm = self._warm
         for thread in (reading.thread if reading else None, warm):
             if thread is not None:
@@ -116,7 +151,11 @@ class Reader:
         with self._engine_lock:
             self._engine.unload()
 
-    # --- idle timer (call with self._control held) ---
+    # --- call with self._control held ---
+
+    def _cancel(self, reading: _Reading) -> None:
+        reading.cancel.set()
+        self._player.stop()
 
     def _cancel_idle(self) -> None:
         timer, self._idle_timer = self._idle_timer, None
@@ -132,27 +171,37 @@ class Reader:
         self._idle_timer = timer
         timer.start()
 
+    def _unload(self) -> None:
+        if not self._engine_lock.acquire(blocking=False):
+            return  # a synthesis or a load is in progress: the engine is not idle
+        try:
+            self._engine.unload()
+        finally:
+            self._engine_lock.release()
+        release = getattr(self._player, "close", None)
+        if release is not None:
+            release()  # the sound device too: a running stream can keep the PC from sleeping
+
+    # --- threads ---
+
     def _idle_fired(self, timer: Any) -> None:
         with self._control:
             if self._idle_timer is not timer:
                 return  # cancelled or replaced while it was waiting for the lock
             self._idle_timer = None
-            if self._active(self._current) or self._down:
+            if self._down:
                 return
             reading = self._current
+            if self._active(reading):
+                if reading.paused:
+                    # Left paused for the idle time: stopped as a press would stop it, and the engine unloaded once
+                    # the reading's thread is done with it, instead of after another idle time.
+                    reading.left_paused = True
+                    self._cancel(reading)
+                return
             if reading is not None and not reading.finished:
                 return  # cancelled but its thread is still winding down
-            if not self._engine_lock.acquire(blocking=False):
-                return  # a synthesis or a load is in progress: the engine is not idle
-            try:
-                self._engine.unload()
-            finally:
-                self._engine_lock.release()
-            release = getattr(self._player, "close", None)
-            if release is not None:
-                release()  # the sound device too: a running stream can keep the PC from sleeping
-
-    # --- threads ---
+            self._unload()
 
     def _load(self) -> None:
         try:
@@ -171,10 +220,8 @@ class Reader:
             if reading.previous is not None and reading.previous.thread is not None:
                 reading.previous.thread.join()
             reading.previous = None
-            with self._control:
-                if reading.cancel.is_set():
-                    return
-                self._player.resume()
+            if reading.cancel.is_set():
+                return
             if self._voice is not None:
                 self._engine.voice = self._voice
             self._play_all(reading, segments, speed)
@@ -185,7 +232,10 @@ class Reader:
             with self._control:
                 reading.finished = True
                 if self._current is reading:
-                    self._arm_idle()
+                    if reading.left_paused and not self._down:
+                        self._unload()
+                    else:
+                        self._arm_idle()
             if error is not None:
                 self._on_error(error)
 
@@ -210,13 +260,40 @@ class Reader:
                 if isinstance(item, Exception):
                     raise item
                 segment, samples = item
-                if not self._player.play(samples):
+                if not self._sound(reading, lambda: self._player.play(samples), again=True):
                     return
-                if not self._player.silence(self._pauses[segment.pause]):
+                if not self._sound(reading, lambda: self._player.silence(self._pauses[segment.pause]), again=False):
                     return
         finally:
             halt.set()
             producer.join()
+
+    def _sound(self, reading: _Reading, write: Callable[[], bool], again: bool) -> bool:
+        """One write, a pause waited out before it. A write a pause cuts is made again from its first sample when
+        `again` (a segment), and is not when not (the silence after one: the reading goes on with the next segment).
+        False once the reading is cancelled."""
+        while self._may_sound(reading):
+            if write() or not again:
+                return True
+        return False
+
+    def _may_sound(self, reading: _Reading) -> bool:
+        """Waits while the reading is paused, then lets the player sound again if it was stopped: True; False once the
+        reading is cancelled.
+
+        Only this thread tells the player to play again, and only between its own writes, so a write a pause cut has
+        always returned first. A go-on that resumed the player itself could land while that write was still in flight,
+        and the write would carry on from the middle of the segment."""
+        while True:
+            with self._control:
+                if reading.cancel.is_set():
+                    return False
+                if not reading.paused:
+                    if reading.must_resume:
+                        self._player.resume()
+                        reading.must_resume = False
+                    return True
+            reading.cancel.wait(_POLL)  # a cancel wakes it at once; a go-on within _POLL
 
     def _produce(self, reading: _Reading, halt: threading.Event, segments: list[Segment], speed: float, pieces: queue.Queue) -> None:
         def put(item: Any) -> bool:

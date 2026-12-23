@@ -90,6 +90,33 @@ def test_stopped_player_plays_nothing_until_resume_then_opens_a_new_stream():
     assert streams[0].closed
 
 
+def test_samples_a_stop_cut_are_played_again_from_their_first_sample_on_a_fresh_stream_after_resume():
+    # What a pause relies on: the cut write gives the device back, and the same samples played again start over.
+    gate = threading.Event()
+    player, streams = make(gate)
+    samples = np.arange(24000, dtype=np.float32)
+    result = []
+    thread = threading.Thread(target=lambda: result.append(player.play(samples)))
+    thread.start()
+    assert wait_written(streams)
+    player.stop()
+    thread.join(2)
+    assert result == [False] and streams[0].aborted and streams[0].closed
+    player.resume()
+    streams_after = len(streams)
+    gate.set()
+    assert player.play(samples) is True
+    assert len(streams) == streams_after + 1
+    assert np.array_equal(np.concatenate(streams[-1].blocks).ravel(), samples)
+
+
+def wait_written(streams):
+    end = time.monotonic() + 2
+    while not (streams and streams[0].written.is_set()) and time.monotonic() < end:
+        time.sleep(0.005)
+    return bool(streams) and streams[0].written.is_set()
+
+
 def test_a_device_error_raises_out_of_play():
     def open_stream(rate):
         raise OSError("no device")

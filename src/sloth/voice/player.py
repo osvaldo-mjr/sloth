@@ -1,4 +1,5 @@
-"""Plays samples (and silences) through the sound device in short blocks, so a stop from any thread cuts the sound within 0.1 s."""
+"""Plays samples (and silences) through the sound device in short blocks, so a stop from any thread, for good or for a
+pause, cuts the sound within 0.1 s and gives the device back."""
 
 from __future__ import annotations
 
@@ -108,6 +109,9 @@ class Player:
         self._detach()
 
     def resume(self) -> None:
+        """Lets the next write sound again, on a fresh stream. Called by the thread that writes, once its cut write has
+        returned. A resume while that write is still in flight lets it carry on from the middle of its samples, or
+        raises the abort's error out of it as if the device had failed."""
         self._stopped.clear()
 
     def close(self) -> None:
