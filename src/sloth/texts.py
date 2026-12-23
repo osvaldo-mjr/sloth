@@ -1,5 +1,5 @@
-"""Every sentence the program shows a person, in Portuguese and in English: menu labels, notices, the download's lines
-and the headers of the files written for the owner.
+"""Every sentence the program shows a person, in Portuguese and in English: menu labels, notices, the pronunciations
+window, the download's lines and the headers of the files written for the owner.
 
 `texts.MENU_SPEED` is that sentence in the language `sloth.win.language` chooses at the moment it is read, so the rest
 of the program reads a name and never a language. Each sentence is one `Both`, whose two fields are required: a
@@ -60,6 +60,33 @@ SENTENCES: dict[str, Both] = {
         en="I could not read the pronunciations file. I will read without your pronunciations until it is fixed."),
     "NO_LAST_READING": Both(pt="Ainda não há uma última leitura", en="There is no last reading yet"),
     "CANNOT_OPEN": Both(pt="Não consegui abrir o arquivo", en="I could not open the file"),
+
+    # The pronunciations window (`pronunciation_window`), opened by MENU_PRONUNCIATIONS
+    "PRON_TITLE": Both(pt="Sloth: pronúncias", en="Sloth: pronunciations"),
+    "PRON_HINT": Both(pt="Quando o texto tiver a palavra da esquerda, a voz lê o que está na direita.",
+                      en="When the text has the word on the left, the voice reads what is on the right."),
+    "PRON_WORD": Both(pt="Palavra no texto", en="Word in the text"),
+    "PRON_SPELLING": Both(pt="Como a voz deve ler", en="How the voice reads it"),
+    "PRON_YOURS": Both(pt="tua", en="yours"),
+    "PRON_SHIPPED": Both(pt="vem com o Sloth", en="comes with Sloth"),
+    "PRON_HEAR_TODAY": Both(pt="▶ Ouvir como está hoje", en="▶ Hear it as it is today"),
+    "PRON_HEAR_THIS_WAY": Both(pt="▶ Ouvir assim", en="▶ Hear it this way"),
+    "PRON_REMOVE": Both(pt="Remover", en="Remove"),
+    "PRON_SAVE": Both(pt="Guardar", en="Save"),
+    "PRON_APPLIES": Both(pt="Vale a partir da próxima leitura.", en="Applies from the next reading."),
+    "PRON_WORD_EMPTY": Both(pt="Escreva primeiro a palavra, no campo da esquerda.",
+                            en="Write the word first, in the field on the left."),
+    "PRON_SPELLING_EMPTY": Both(pt="Escreva como a voz deve ler, no campo da direita.",
+                                en="Write how the voice should read it, in the field on the right."),
+    "PRON_WORD_EQUALS": Both(pt="A palavra não pode ter o sinal =.", en="The word cannot have the = sign."),
+    "PRON_WORD_HASH": Both(pt="A palavra não pode começar com #.", en="The word cannot start with #."),
+    "PRON_LINE_BREAK": Both(pt="Escreva numa linha só, sem quebra de linha.", en="Write it on one line, with no line break."),
+    "PRON_NOTHING_TO_SAY": Both(pt="Nessa palavra não há nada que a voz leia.",
+                                en="There is nothing in that word for the voice to read."),
+    "PRON_UNREADABLE": Both(pt="Não consegui ler o arquivo de pronúncias. Ele fica como está até ser corrigido.",
+                            en="I could not read the pronunciations file. It stays as it is until it is fixed."),
+    "PRON_UNWRITABLE": Both(pt="Não consegui guardar no arquivo de pronúncias. Tente de novo.",
+                            en="I could not write to the pronunciations file. Try again."),
 
     # Downloading the voice's files (`python -m sloth.models`, run by the installer)
     "MODELS_IN_PLACE": Both(pt="Os arquivos do modelo já estão no lugar.", en="The model files are already in place."),

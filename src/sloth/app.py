@@ -27,14 +27,20 @@ class PronunciationTable:
     changed on disk. A file that cannot be read is said with `notify` once per change of it, since it is read only
     when it changed."""
 
-    def __init__(self, user_file: Path, notify: Callable[[str], None] = lambda message: None) -> None:
+    def __init__(self, user_file: Path, notify: Callable[[str], None] = lambda message: None,
+                 builtin: Mapping[str, str] | None = None) -> None:
         self._file = user_file
         self._notify = notify
-        self._builtin = builtin_pronunciations()
+        self._builtin = dict(builtin_pronunciations() if builtin is None else builtin)
         self._stamp: tuple[int, int] | None | str = "unread"
         self._table: dict[str, str] = dict(self._builtin)
+        self._lock = threading.Lock()  # a press and the pronunciations window may ask at the same time
 
     def __call__(self) -> Mapping[str, str]:
+        with self._lock:
+            return self._current()
+
+    def _current(self) -> Mapping[str, str]:
         try:
             status = self._file.stat()
             stamp: tuple[int, int] | None = (status.st_mtime_ns, status.st_size)
