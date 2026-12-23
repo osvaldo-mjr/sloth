@@ -210,6 +210,42 @@ def test_copy_that_arrives_late_within_the_wait_is_seen():
     assert clipboard.formats == BEFORE
 
 
+def test_a_copy_made_by_a_slow_program_lands_within_the_wait_a_press_gives_it():
+    # Claude Code in a WSL terminal copies through PowerShell, which on 2026-12-23 took 304 to 783 ms from WSL just to
+    # reach the point of setting the clipboard. A press that waited 0.5 s read nothing there.
+    clipboard = FakeClipboard(BEFORE)
+    clock = FakeTime()
+    send = lambda: clock.at.append((1.2, lambda: clipboard.copy(None, "do terminal")))
+    assert capture(clipboard, send, clock) == Captured(html=None, text="do terminal")
+    assert abs(clock.now - 1.2) < 1e-6
+    assert clipboard.formats == BEFORE
+
+
+def test_how_long_the_copy_took_is_logged_without_what_was_copied(caplog):
+    clipboard = FakeClipboard(BEFORE)
+    clock = FakeTime()
+    send = lambda: clock.at.append((0.3, lambda: clipboard.copy(None, "segredo")))
+    with caplog.at_level(logging.INFO, logger="sloth.capture"):
+        capture(clipboard, send, clock, wait=0.5)
+    assert "the copy landed after 300 ms" in caplog.text and "segredo" not in caplog.text
+
+
+def test_a_wait_that_ends_with_no_copy_is_logged(caplog):
+    clipboard = FakeClipboard(BEFORE)
+    with caplog.at_level(logging.INFO, logger="sloth.capture"):
+        capture(clipboard, lambda: None, wait=0.5)
+    assert "no copy landed within 500 ms" in caplog.text
+
+
+def test_a_copy_put_back_after_the_wait_is_logged_without_what_was_copied(caplog):
+    clipboard = FakeClipboard(BEFORE)
+    clock = FakeTime()
+    send = lambda: clock.at.append((0.8, lambda: clipboard.copy(None, "segredo")))
+    with caplog.at_level(logging.INFO, logger="sloth.capture"):
+        capture(clipboard, send, clock, wait=0.5, grace=1.0, watch_sleep=clock.sleep)
+    assert "a copy landed after the wait and was put back unread" in caplog.text and "segredo" not in caplog.text
+
+
 def test_copy_that_lands_after_the_wait_is_put_back_and_not_read():
     clipboard = FakeClipboard(BEFORE)
     clock = FakeTime()

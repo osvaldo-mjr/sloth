@@ -10,6 +10,12 @@ _log = logging.getLogger(__name__)
 _POLL = 0.01  # seconds between looks at the clipboard's sequence number while waiting for the copy
 _GRACE_POLL = 0.05  # the same, while watching for a copy that arrives after the wait
 _RESTORE_ATTEMPTS = 4  # each one waits up to 250 ms for the clipboard, about 1 s in all
+# How long a press waits for the window's copy to land. A reading starts as soon as it lands, so the length is paid
+# only by a press on nothing, whose short tone comes this much later. It was 0.5 s until 2026-12-23, when a selection
+# inside Claude Code in a WSL terminal was not read: that program copies by starting PowerShell from WSL, and on that
+# day PowerShell took 304 to 783 ms (five runs) just to reach the point of setting the clipboard. 1.5 s is about
+# twice the slowest of those.
+_WAIT = 1.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +28,7 @@ def _in_background(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name="sloth-late-copy", daemon=True).start()
 
 
-def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=time.sleep, grace: float = 1.0,
+def capture_selection(clipboard=None, send_copy=None, wait: float = _WAIT, sleep=time.sleep, grace: float = 1.0,
                       spawn: Callable[[Callable[[], None]], None] = _in_background, watch_sleep=time.sleep) -> Captured | None:
     """The selection in the foreground window, or None when nothing was selected or the clipboard could not be used.
 
@@ -61,7 +67,14 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = 0.5, sleep=t
         _hand_on(in_flight, clipboard, grace, spawn, watch_sleep, ClipboardBusy)
         return None
     copies = 1 + (in_flight.copies if in_flight else 0)
-    if not _changed(clipboard, before, wait, sleep):
+    # How long the copy took is logged, never what was copied: it is what tells, afterwards, a window that copied
+    # nothing from one that copied too late.
+    took = _time_to_change(clipboard, before, wait, sleep)
+    if took is None:
+        _log.info("no copy landed within %d ms: nothing was read", round(wait * 1000))
+    else:
+        _log.info("the copy landed after %d ms", round(took * 1000))
+    if took is None:
         # A slow window (a large selection in Word or Excel, a remote desktop, a busy Electron app) may still copy
         # after the wait. Nothing is read then, but its copy would leave the clipboard holding the selection instead
         # of what was copied before, and nothing would ever put that back. So the watch does.
@@ -93,14 +106,15 @@ def _hand_on(in_flight: "_LateCopy | None", clipboard, grace: float, spawn, watc
         _LateCopy.watch(clipboard, in_flight.saved, in_flight.before, in_flight.copies, grace, spawn, watch_sleep, busy)
 
 
-def _changed(clipboard, before: int, wait: float, sleep) -> bool:
+def _time_to_change(clipboard, before: int, wait: float, sleep) -> float | None:
+    """The seconds slept until the clipboard's sequence number moved, or None when it did not move within `wait`."""
     steps = round(wait / _POLL)
     for step in range(steps + 1):
         if clipboard.sequence_number() != before:
-            return True
+            return step * _POLL
         if step < steps:
             sleep(_POLL)
-    return False
+    return None
 
 
 def _restore(clipboard, saved: list[tuple[int, bytes]], busy: type[Exception]) -> None:
@@ -165,6 +179,7 @@ class _LateCopy:
         """With the lock held: one copy landed if the number moved. Its snapshot goes back, and the next copy is
         looked for from the number after that."""
         if self.clipboard.sequence_number() != self.before:
+            _log.info("a copy landed after the wait and was put back unread")
             _restore(self.clipboard, self.saved, self._busy)
             self.copies -= 1
             self.before = self.clipboard.sequence_number()
