@@ -266,10 +266,13 @@ def main() -> int:
 
 
 def _start(tray) -> Callable[[], None]:
-    """Everything between the tray and its loop: settings, voice, reader, menu and shortcut. Returns what stops them."""
+    """Everything between the tray and its loop: settings, voice, reader, pronunciations window, menu and shortcut.
+    Returns what stops them."""
     from sloth.config import load_settings, save_setting, write_defaults
     from sloth.last_reading import drop_if_not_kept, write_last_reading
     from sloth.models import voice_files
+    from sloth.pronunciation_screen import Screen
+    from sloth.pronunciation_window import PronunciationWindow
     from sloth.tray import menu_entries, open_last_reading, open_pronunciations
     from sloth.voice.engine import KokoroEngine
     from sloth.voice.player import Player
@@ -299,15 +302,19 @@ def _start(tray) -> Callable[[], None]:
     reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60,
                     on_error=lambda error: reader_holder[0].on_error(error))
 
-    app = App(settings, reader, bound_capture(settings), PronunciationTable(paths.pronunciations_file(), tray.notify),
-              tray.notify, beep,
+    table = PronunciationTable(paths.pronunciations_file(), tray.notify)
+    app = App(settings, reader, bound_capture(settings), table, tray.notify, beep,
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current, name: save_setting(config_path, current, name))
     reader_holder.append(app)
+    window = PronunciationWindow(
+        lambda: Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
+                       lambda segments: reader.start(segments, settings.speed)),
+        lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
     tray.set_menu(lambda: menu_entries(
         settings, engine_voices(engine), startup_enabled(startup.enabled),
         app.set_speed, app.set_voice,
-        lambda: open_pronunciations(paths.pronunciations_file(), tray.notify),
+        window.show,
         lambda: open_last_reading(paths.last_reading_file(), tray.notify),
         lambda: startup.set_enabled(not startup_enabled(startup.enabled)),
         tray.stop,
@@ -318,6 +325,7 @@ def _start(tray) -> Callable[[], None]:
     start_listener(listener, tray.notify, settings.hotkey)
 
     def stop() -> None:
+        window.stop()
         listener.stop()
         reader.shutdown()
 

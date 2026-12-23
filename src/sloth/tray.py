@@ -1,4 +1,8 @@
-"""The tray icon and its menu: the menu as plain data that can be tested, and pystray as the thin shell that shows it."""
+"""The tray icon and its menu: the menu as plain data that can be tested, and pystray as the thin shell that shows it.
+
+Also what two entries open in the editor (the pronunciations file only when the pronunciations window cannot be
+drawn), and the icon, drawn in code, which that window wears too.
+"""
 
 from __future__ import annotations
 
@@ -55,7 +59,8 @@ def menu_entries(
 
 
 def open_pronunciations(path: Path, notify: Callable[[str], None], opener: Callable[[str], None] | None = None) -> None:
-    """Creates the owner's file with its explanation when missing, then opens it in the default editor."""
+    """Creates the owner's file with its explanation when missing, then opens it in the default editor. The menu entry
+    does this only when the pronunciations window cannot be drawn."""
     opener = opener or os.startfile
     try:
         if not path.exists():
