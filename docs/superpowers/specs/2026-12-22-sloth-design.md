@@ -221,7 +221,12 @@ tray, never a program that does not open. No audio is ever stored.
 ## Conventions
 
 - Code, identifiers, comments and commit messages in English. What a person
-  reads or hears is Portuguese: the tray, the installer's messages, the README.
+  hears is Portuguese. **Changed by the owner on 2026-12-22, after approval:**
+  the README is English, and what a person reads on screen (the tray, the
+  notices, the installer's and uninstaller's messages) follows the Windows
+  display language: Portuguese when it is Portuguese, English for any other.
+  The Portuguese sentences quoted in this file (R18, R19) are the Portuguese
+  half of that; "No second language" under Not goals is about the voice.
 - Every file opens with a paragraph saying what its one job is.
 - The text preparation is pure: no I/O, no clock, no video card. That is what
   lets every case run anywhere in milliseconds.
