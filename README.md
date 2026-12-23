@@ -42,6 +42,8 @@ The program waits up to 1.5 seconds for the shortcut's keys to be released. If t
 
 If nothing is selected, or the selection has nothing to say, a short tone plays and nothing is read.
 
+To fix how a word is said, select it and press **Ctrl+Alt+F**. The pronunciations window opens on that word, with the spelling it has today on the right when it has one, and the keyboard there, ready for you to type a new spelling, hear it and save it (see "Teach a pronunciation" below). It does not stop or start a reading. A selection of more than one line or more than 40 characters is not taken as a word: the window opens with the left field empty. With nothing selected, or with its keys still held after 1.5 seconds, it opens as the menu item opens it, and no tone plays.
+
 ### Three things to know
 
 1. **Sloth copies the selection with Ctrl+C.** In a terminal, with nothing selected, Ctrl+C interrupts whatever is running there. If that gets in your way, change the copy key to `ctrl+insert`, which terminals do not treat as an interrupt (see `copy_chord` under Settings).
@@ -72,6 +74,7 @@ The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting valu
 | `language` | the voice's language | `"pt-br"` |
 | `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory | `5` |
 | `hotkey` | the shortcut, for example `"ctrl+shift+space"`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
+| `pronunciation_hotkey` | the shortcut that opens the pronunciations window on the selected word, written like `hotkey`; if it is the same as `hotkey`, the reading keeps it | `"ctrl+alt+f"` |
 | `copy_chord` | `"ctrl+c"` or `"ctrl+insert"`: the keys Sloth sends to copy the selection | `"ctrl+c"` |
 | `keep_last_reading` | `true` or `false`: whether to keep the last reading | `true` |
 | `pauses_ms` | pauses in milliseconds, each a whole number from 0 to 5000 | see below |
@@ -93,7 +96,7 @@ The language of the menu and the messages is not in this file: to see the other 
 
 ### Teach a pronunciation
 
-**Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window. When the text has the word on the left, the voice reads what is on the right. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
+**Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window; **Ctrl+Alt+F** opens it on the word you selected. When the text has the word on the left, the voice reads what is on the right. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
 
 - **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading would say it now.
 - **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, as a new reading does.

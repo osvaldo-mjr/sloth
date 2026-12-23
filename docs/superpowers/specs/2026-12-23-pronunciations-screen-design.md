@@ -28,7 +28,7 @@ error, and the window makes one try cost one click.
 - Hear a word as the voice says it today, and hear a candidate spelling, in
   the voice and at the speed of a real reading.
 - Not a settings window: speed, voice and start-with-Windows stay in the tray
-  menu, the shortcut stays in `config.json`.
+  menu, the shortcuts stay in `config.json`.
 - Not a phonetic editor: a spelling is ordinary letters, as in the file.
 - The file stays. It is the one store; the screen reads and writes it, and a
   person who prefers the editor still can. Lines the screen does not
@@ -49,7 +49,8 @@ error, and the window makes one try cost one click.
 ## The window
 
 Opened by the tray item **Open pronunciations** (*Abrir as pronúncias*), which
-used to open the file. Opening it again while it is open brings it to the
+used to open the file, or on the selected word by the pronunciation shortcut
+(below). Opening it again while it is open brings it to the
 front; there is never a second one. Its words follow the Windows display
 language like the rest of the program.
 
@@ -88,6 +89,48 @@ language like the rest of the program.
   new reading does.
 - If the window cannot be drawn on some computer, the tray item opens the file
   in the editor as before.
+
+## Opening it on a word: the pronunciation shortcut
+
+Added on 2026-12-23, asked for by the owner in his words: "a shortcut to select
+a word that is said wrong, and with that shortcut it opens the pronunciation
+for me to adjust". He chose **Ctrl+Alt+F**.
+
+- The person selects a word anywhere and presses the shortcut. The window opens
+  in front with **the word in the left field**, the **right field holding that
+  word's spelling when the table already has one** (his own line or a shipped
+  one, found by the table's own notion of the same word, `word_key`) and empty
+  when it has none, the word's row selected when it is listed, and **the
+  keyboard in the right field** with its text selected, ready to type a
+  spelling, hear it and save.
+- The selection is captured exactly the way a reading captures it: the same
+  synthetic copy, the same clipboard put back, the same wait for the
+  shortcut's own keys to be let go (here this shortcut's keys, not the
+  reading's). What was captured is taken as plain text with the spaces around
+  it removed.
+- **A large selection is not a word:** more than one line, or more than 40
+  characters, opens the window with the left field empty. **Nothing selected**
+  (or a copy that could not be sent) also opens the window, as the tray item
+  would. The short tone is never played by this shortcut.
+- **It does not stop a reading in progress**, does not start one, and does not
+  write the last-reading file. One press at a time is decided across both
+  shortcuts; the window is opened once the press is decided, so a reading
+  never waits for the window to be built.
+- The shortcut is a setting, **`pronunciation_hotkey`**, starting at
+  `ctrl+alt+f`, in `config.json` beside `hotkey`: read once at start, written
+  among the defaults the first time, validated like `hotkey`. A file that lacks
+  the key uses the starting value. If the two settings name the same
+  combination, the reading keeps it and a notice says this one is the
+  reading's. A shortcut another program holds is said with the notice that
+  already exists for the reading's, naming this combination, and everything
+  else still works.
+- Opening the window by the tray item stays as it was: the fields as they
+  were, the keyboard in the left field.
+
+A selection all in capitals is a word of its own here, as it is when typed in
+the left field: `GITHUB` opens with an empty right field even though a reading
+says it with the `GitHub` line, because saving it writes a `GITHUB` line that
+leaves `GitHub` alone.
 
 ## One rule of the table changes: capitals
 
