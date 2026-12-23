@@ -1,9 +1,10 @@
 """The pronunciations window: tkinter as the thin shell over `pronunciation_screen`, on a thread of its own.
 
 pystray owns the main thread, so Tk lives on one thread for the life of the process, started the first time the
-window is asked for. Every Tk call happens on that thread; the tray reaches it through a queue the thread polls.
-Closing the window hides it, asking again shows it with its list read afresh from disk, and quitting Sloth ends the
-thread. A window that cannot be made (no tkinter, no Tk) is logged once, and the tray then opens the file in the editor.
+window is asked for. Every Tk call happens on that thread; the tray and the pronunciation shortcut reach it through a
+queue the thread polls, each request carrying the word to open on, or none. Closing the window hides it, asking again
+shows it with its list read afresh from disk (on the word, when there is one), and quitting Sloth ends the thread. A
+window that cannot be made (no tkinter, no Tk) is logged once, and the tray then opens the file in the editor.
 
 `PronunciationWindow` is the thread and the queue; `Window` is the drawing, built on a root it is given, so it can be
 built away from the tray too. What it shows and does is all `Screen`'s: this file only draws a `View` and hands the
@@ -110,6 +111,8 @@ class Window:
             entry.grid(row=1, column=column, sticky="ew", padx=(0, right), pady=(px(2), 0))
             if column == 0:
                 self._word_entry = entry
+            else:
+                self._spelling_entry = entry
         self._word.trace_add("write", self._typed)
         self._spelling.trace_add("write", self._typed)
 
@@ -133,30 +136,42 @@ class Window:
 
     # --- shown and hidden ---
 
-    def prepare(self) -> None:
-        """Reads the list afresh and, the first time, sizes the window and centres it on the primary screen's work
-        area. Draws nothing on the screen."""
-        self._render(self._screen.open(self._word.get(), self._spelling.get()))
+    def prepare(self, word: str | None = None) -> None:
+        """Reads the list afresh, opened on `word` when there is one and with the fields as they were when not, and,
+        the first time, sizes the window and centres it on the primary screen's work area. Draws nothing on the
+        screen."""
+        self._render(self._screen.open(*self._fields()) if word is None else self._screen.open_on(word))
         if not self._placed:
             self._place()
             self._placed = True
 
-    def present(self) -> None:
-        """Shows the window in front, with the list read afresh and the keyboard in the left field."""
-        self.prepare()
+    def present(self, word: str | None = None) -> None:
+        """Shows the window in front, with the list read afresh. Opened on a word, the keyboard is in the right field
+        with its text selected, to type a spelling over it; otherwise (no word, or "", a selection that was not a word)
+        it is in the left field."""
+        self.prepare(word)
         root = self._root
         root.deiconify()
         root.lift()
         root.attributes("-topmost", True)  # past the rule that keeps a background thread from taking the front
         root.after_idle(root.attributes, "-topmost", False)
         root.focus_force()
-        self._word_entry.focus_set()
+        self.keyboard_to(spelling=bool(word))
         root.update_idletasks()
         if self._view is not None and self._view.selected is not None:
             self._tree.see(str(self._view.selected))
 
     def hide(self) -> None:
         self._root.withdraw()
+
+    def keyboard_to(self, spelling: bool) -> None:
+        """The keyboard in the right field with all its text selected, or in the left field as it was."""
+        if spelling:
+            self._spelling_entry.focus_set()
+            self._spelling_entry.select_range(0, "end")
+            self._spelling_entry.icursor("end")
+        else:
+            self._word_entry.focus_set()
 
     def _place(self) -> None:
         """Its least size, then its first size and place: centred on the primary screen's work area."""
@@ -256,8 +271,9 @@ def _icons(root, scale: float) -> list:
 
 
 def serve_window(make_screen: Callable[[], Screen], requests: queue.Queue, ready: Callable[[], None]) -> None:
-    """The window thread's whole life: made aware of the display's scale, Tk and the window built, the window shown,
-    then requests served until a quit. A window that cannot be built is logged and returns without `ready`."""
+    """The window thread's whole life: made aware of the display's scale, Tk and the window built, then requests
+    served until a quit, the first of them the show that started the thread. A window that cannot be built is logged
+    and returns without `ready`."""
     root = window = None
     try:
         from sloth.win import dpi
@@ -278,9 +294,9 @@ def serve_window(make_screen: Callable[[], Screen], requests: queue.Queue, ready
         return
     ready()
 
-    def present() -> None:
+    def present(word: str | None) -> None:
         try:
-            window.present()
+            window.present(word)
         except Exception:
             _log.exception("the pronunciations window could not be shown")
 
@@ -290,14 +306,14 @@ def serve_window(make_screen: Callable[[], Screen], requests: queue.Queue, ready
                 request = requests.get_nowait()
             except queue.Empty:
                 break
-            if request == _QUIT:
+            kind, word = request
+            if kind == _QUIT:
                 root.quit()
                 return
-            present()
+            present(word)
         root.after(_POLL_MS, poll)
 
-    present()
-    root.after(_POLL_MS, poll)
+    poll()
     try:
         root.mainloop()
     finally:
@@ -326,8 +342,8 @@ def _frame(root) -> int:
 
 
 class PronunciationWindow:
-    """What the tray holds: `show` and `stop`, from any thread. The window's thread starts at the first `show`, which
-    waits for the window to be built and opens the file instead when it could not be."""
+    """What the tray and the pronunciation shortcut hold: `show` and `stop`, from any thread. The window's thread starts
+    at the first `show`, which waits for the window to be built and opens the file instead when it could not be."""
 
     def __init__(
         self,
@@ -347,18 +363,19 @@ class PronunciationWindow:
         self._over = threading.Event()  # the thread has ended, built or not
         self._settled = threading.Event()  # either of the two
 
-    def show(self) -> None:
+    def show(self, word: str | None = None) -> None:
+        """The window in front: opened on `word` (the pronunciation shortcut), or with its fields as they were when
+        there is none (the tray item)."""
         with self._lock:
-            if self._thread is None:
+            if self._over.is_set():
+                pass  # no window, now or ever: the file instead
+            elif self._thread is None:
+                self._requests.put((_SHOW, word))  # the thread's first request, served once the window is built
                 self._thread = threading.Thread(target=self._run, name="sloth-pronunciations", daemon=True)
                 self._thread.start()
-            elif self._over.is_set():
-                pass  # no window, now or ever: the file instead
-            elif self._built.is_set():
-                self._requests.put(_SHOW)
-                return
             else:
-                return  # still being built, and it shows itself once it is
+                self._requests.put((_SHOW, word))  # built, or still being built and served once it is
+                return
         self._settled.wait(self._wait)
         if not self._built.is_set() or self._over.is_set():
             self._fallback()
@@ -368,7 +385,7 @@ class PronunciationWindow:
             thread = self._thread
         if thread is None:
             return
-        self._requests.put(_QUIT)
+        self._requests.put((_QUIT, None))
         thread.join(timeout=2.0)
 
     def _ready(self) -> None:

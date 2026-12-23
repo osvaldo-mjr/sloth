@@ -1,6 +1,6 @@
 """What the pronunciations window shows and does, as plain data and functions that run without a window: its rows,
-what choosing one puts in the fields, when Remove applies, what Save and Remove do to the owner's file and to the rows,
-and what each hear button hands to the voice.
+what choosing one puts in the fields, what it shows when it is opened on a word, when Remove applies, what Save and
+Remove do to the owner's file and to the rows, and what each hear button hands to the voice.
 
 Every action takes what the two fields hold and returns the `View` the window draws next, the way `tray.menu_entries`
 is the menu and pystray only shows it. `pronunciation_window` is the tkinter shell over this; nothing here draws.
@@ -92,6 +92,14 @@ class Screen:
         """The rows read afresh from disk, and the fields as they were."""
         self._status = texts.PRON_APPLIES if self._reload() else texts.PRON_UNREADABLE
         return self._view(word, spelling)
+
+    def open_on(self, word: str) -> View:
+        """The rows read afresh from disk, opened on `word` (the pronunciation shortcut's selection): the word in the
+        left field and, in the right one, the spelling the table has for it (the owner's or a shipped one, matched as
+        the table matches) or nothing when it has none."""
+        self._status = texts.PRON_APPLIES if self._reload() else texts.PRON_UNREADABLE
+        index = self._index_of(word)
+        return self._view(word, "" if index is None else self._rows[index].spoken)
 
     def choose(self, index: int) -> View:
         row = self._rows[index]

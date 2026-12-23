@@ -1,9 +1,11 @@
-"""The pronunciations window's thread, with a fake in place of Tk: built once, asked again through its queue, ended by
-quitting, and the file opened instead when there is no window. No window is ever shown."""
+"""The pronunciations window's thread, with a fake in place of Tk: built once, asked through its queue (with the word
+to open on, when there is one), ended by quitting, and the file opened instead when there is no window. No window is
+ever shown."""
 
 import logging
 import sys
 import threading
+import time
 
 from sloth.pronunciation_window import PronunciationWindow, serve_window
 
@@ -30,7 +32,7 @@ class FakeServe:
             while True:
                 request = requests.get(timeout=5)
                 self.requests.append(request)
-                if request == "quit":
+                if request[0] == "quit":
                     return
         finally:
             self.ended.set()
@@ -49,7 +51,18 @@ def test_the_window_is_built_once_and_asked_again_through_its_queue():
     window.show()
     window.stop()
     assert serve.ended.is_set() and serve.runs == 1
-    assert serve.requests == ["show", "show", "quit"] and opened == []
+    assert serve.requests == [("show", None)] * 3 + [("quit", None)] and opened == []
+
+
+def test_the_word_to_open_on_travels_with_its_request_the_first_time_and_after():
+    serve = FakeServe()
+    window, opened = window_with(serve)
+    window.show("GitHub")  # the first: it starts the thread, and the window is built on it
+    window.show()  # the tray item: no word
+    window.show("Kubernetes")
+    window.stop()
+    assert serve.runs == 1 and opened == []
+    assert serve.requests == [("show", "GitHub"), ("show", None), ("show", "Kubernetes"), ("quit", None)]
 
 
 def test_a_window_that_cannot_be_built_opens_the_file_each_time_and_is_tried_once():
@@ -57,7 +70,8 @@ def test_a_window_that_cannot_be_built_opens_the_file_each_time_and_is_tried_onc
     window, opened = window_with(serve)
     window.show()
     window.show()
-    assert opened == ["file", "file"] and serve.runs == 1
+    window.show("GitHub")  # a word changes nothing: the file has no place to open on
+    assert opened == ["file", "file", "file"] and serve.runs == 1
     window.stop()
 
 
@@ -77,11 +91,13 @@ def test_asking_while_it_is_still_being_built_waits_for_it_and_opens_nothing():
     window, opened = window_with(serve)
     first = threading.Thread(target=window.show)
     first.start()
-    window.show()  # the build is still waiting: this one is answered by the window that is coming
+    while window._thread is None:  # the first has started the build
+        time.sleep(0.005)
+    window.show("Ctrl")  # the build is still waiting: this one is answered by the window that is coming
     hold.set()
     first.join(5)
     window.stop()
-    assert opened == [] and serve.requests == ["quit"]
+    assert opened == [] and serve.requests == [("show", None), ("show", "Ctrl"), ("quit", None)]
 
 
 def test_stopping_a_window_never_asked_for_does_nothing():

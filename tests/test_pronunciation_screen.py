@@ -222,3 +222,43 @@ def test_the_row_of_the_word_in_the_left_field_is_the_one_selected(rig):
     assert rig.screen.typed("Ctr", "").selected is None
     assert rig.screen.typed(" Zz ", "").selected == 0
     assert rig.screen.typed("CTRL", "").selected is None  # all in capitals: a word of its own, not listed
+
+
+def test_opened_on_a_shipped_word_it_shows_the_word_its_spelling_and_selects_its_row(rig):
+    view = rig.screen.open_on("github")
+    assert (view.word, view.spelling, view.removable) == ("github", "guit râb", False)
+    assert view.rows[view.selected] == Row("GitHub", "guit râb", False)
+    assert view.status == texts.PRON_APPLIES
+
+
+def test_opened_on_a_word_of_the_owners_it_shows_his_spelling_read_afresh(rig):
+    rig.screen.open()
+    rig.path.write_text("GitHub = guit rabe\nzz = zê zê\n", encoding="utf-8")
+    view = rig.screen.open_on("github")  # not all capitals in the file, so the same word in any capitalisation
+    assert (view.word, view.spelling, view.removable) == ("github", "guit rabe", True)
+    assert view.rows[view.selected] == Row("GitHub", "guit rabe", True)
+
+
+def test_opened_on_a_word_all_in_capitals_it_is_a_word_of_its_own_as_the_left_field_always_is(rig):
+    # A reading says GITHUB with the GitHub line, but the left field is a word of the table, and GITHUB saved there is
+    # a line of its own: the row it would replace and the spelling shown are the ones `word_key` pairs it with.
+    view = rig.screen.open_on("GITHUB")
+    assert (view.word, view.spelling, view.selected) == ("GITHUB", "", None)
+
+
+def test_opened_on_a_word_the_table_does_not_have_the_right_field_is_empty(rig):
+    view = rig.screen.open_on("Kubernetes")
+    assert (view.word, view.spelling, view.selected, view.removable) == ("Kubernetes", "", None, False)
+    assert rig.screen.open_on("CTRL").spelling == ""  # all in capitals: a word of its own, which is not listed
+
+
+def test_opened_on_nothing_both_fields_are_empty_whatever_they_held(rig):
+    rig.screen.open_on("Ctrl")
+    view = rig.screen.open_on("")
+    assert (view.word, view.spelling, view.selected) == ("", "", None)
+
+
+def test_opened_on_a_word_when_the_file_cannot_be_read_it_says_so_and_uses_the_shipped_spelling(rig):
+    rig.path.write_bytes(b"\xff = x\n")
+    view = rig.screen.open_on("Ctrl")
+    assert (view.spelling, view.status) == ("contrôu", texts.PRON_UNREADABLE)
