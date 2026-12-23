@@ -149,6 +149,33 @@ arguments; everything else about them (what is an aside, four words or more) is 
 | Parentheses and quotations in English | announced, in English words | left to the voice's own breath |
 | A selection of one to three English words | Portuguese voice | English when the words are known English |
 
+## As built (2026-12-23)
+
+- **Telling the language.** `languages_of(texts, leads=())`: a text flagged in `leads` belongs to what follows it and
+  looks after it first. Headings are flagged, so "Next steps" over English paragraphs is English even after a
+  Portuguese paragraph. `language_of` says `"en"` on two English function words, no Portuguese evidence and four words
+  or more, or on three English ones that outweigh the Portuguese three to one; `"pt"` on one Portuguese marker beside
+  no English one, or two that are not outnumbered. A text with more than 8% of code characters says nothing.
+- **Measured on real text that day.** `README.md` read as a selection: 305 segments, all English. Six Portuguese plan
+  pages on the owner's disk: every Portuguese segment Portuguese, and the one English paragraph one of them quotes,
+  English. Every block of the 13 cases that existed: none English.
+- **The shared mechanism has a file of its own**, `speech/money_and_dates.py`: what counts as an amount or a date, with
+  no word of any language in it. `rules.py` and `english.py` give it their words. `english.py` could not import the
+  patterns from `rules.py`, which imports `english.py` for its steps.
+- **English wording beyond the examples.** Pounds take "penny" and "pence", reais "centavo" and "centavos"; with a
+  magnitude the currency is plural (`$1M` is "1 million dollars"). `Dr.` is among the English abbreviations.
+- **The voice path.** `voice/voices.py` holds `Voice(name, language)` and `voices_for`; the reader is given the two
+  voices (`Reader(..., voices)`, `set_voices`) and copies them when a reading starts. The engine holds no voice.
+- **The lead-in stays** for English: with `af_heart` the first sound came out longer with it in 9 sentences of 10 and
+  never shorter. The figures are in the comment in `voice/engine.py`.
+- **The listen buttons of the pronunciations window stay Portuguese**: the table they try is the Portuguese voice's.
+- **Known and left.** A long English quotation inside a Portuguese sentence can outweigh the sentence around it and
+  take the block to the English voice (`Ele disse "the build is done and it is on the server" e saiu`). English forms
+  not covered: `10.000`, `15h30`, `1.2k`, `100ms`, `24/7`, `1/2`, `#1`, `C#`, `~5`, `the 1990s`, `$0.125`.
+- **Found beside it, not changed.** `tests/test_engine_gpu.py::test_a_segment_with_nothing_to_pronounce_raises_nothing_to_say`
+  has failed since the lead-in was added on 2026-12-22: with a comma in front, the phonemizer always has something to
+  say, so `-` gives 0.2 s of sound and no `NothingToSay`. The cleaning drops such a segment before the engine sees it.
+
 ## Left to the builder
 
 The word lists and thresholds, the reader's internals, the English wording of amounts beyond the examples, and what
