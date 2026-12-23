@@ -66,6 +66,8 @@ The program lives in the tray, near the clock. To open it again after closing it
 
 The text is prepared before it is read: a pause at each line break, list item, heading and paragraph; list markers are not read and numbers are; emoji and decorations are not read; a block of code becomes "trecho de código" ("code snippet"); a table is read row by row.
 
+The voice cannot lower its tone for an aside as a person does, so some marks are said in words. An aside in parentheses is announced as "abre parênteses ... fecha parênteses" ("open parenthesis ... close parenthesis"); `f(x)`, `file(s)`, a list marker such as `a)` or `(1)`, and a smiley are left alone. A quotation of four words or more is announced as "abre aspas ... fecha aspas" ("open quote ... close quote"), and a quoted word, button name or term of up to three words is read as it is. A dash is a breath and is never named.
+
 In this version the voice reads everything in the Portuguese voice, English included.
 
 ### Settings
@@ -137,6 +139,8 @@ RAM = ram
 Lines that start with `#` are ignored, and the window keeps them, and any other line it does not touch, as they are. Your words take precedence over the pronunciations that come with the program. A word you have not taught is said the way the voice says it. If the window cannot be drawn on some computer, the menu item opens this file in the editor instead.
 
 Capitals: a word written all in capitals matches only in capitals, so `SE` (the state) never takes `se` (the word). Any other word matches in any capitalisation: `GitHub` covers `Github`, `github` and `GITHUB`, so one line is enough, and two lines that differ only in capitals are the same word, the later one winning. Only whole words are replaced, and a longer word is tried before a shorter one.
+
+Plural: a word is also found with an `s` right after it, and is then said as its spelling followed by `s`, so `application = apliqueichon` also reads `applications`. A line for the plural itself takes precedence. Any other plural (`processes`) is a line you write.
 
 ## What is left on disk
 

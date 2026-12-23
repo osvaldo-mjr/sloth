@@ -42,7 +42,7 @@ Date: 2026-12-23. Asked for by the owner after a day of use.
 - `reader.reading` stays true while paused: a paused reading is still the reading.
 - When `pause_hotkey` names the combination of the reading shortcut or of the pronunciation shortcut, the earlier one
   keeps it and the later one is said and not started. Order: reading, pronunciation, pause. As built, the one notice
-  for this is `HOTKEY_SAME_AS_ANOTHER`, which names the shortcut and the two settings that hold it.
+  for this is `HOTKEY_SAME_AS_ANOTHER`, which names the shortcut and what each of the two that hold it does.
 - As built: a go-on takes effect within 50 ms; an error of the engine met while paused is said after going on, in
   the order it would have had while sounding; with `idle_minutes` at 0 a pause is a stop.
 
@@ -69,6 +69,19 @@ Date: 2026-12-23. Asked for by the owner after a day of use.
 - A combination is shown as people write it: `Ctrl+Shift+Espaço` / `Ctrl+Shift+Space`, `Ctrl+Alt+P`.
 - When the window cannot be built, the tray item opens `config.json` in the editor, as the pronunciations item falls
   back to its file.
+- As built:
+  - Shift alone is accepted only with F1 to F24. Shift with a letter is how a capital is typed, and registered
+    system-wide it would swallow every one of them.
+  - A refusal about the key itself (a key alone, Shift with a typing key, a key `parse_combo` does not read, the
+    Windows key, the copy chord) keeps the row waiting. A refusal about who has the combination ends the wait.
+  - The waiting row's button reads "Cancelar" / "Cancel", and the other buttons are off while it waits. The wait also
+    ends when the window is closed or the program loses the keyboard, so the shortcuts never stay off unattended.
+  - While a row waits the three listeners are stopped, which is also what lets the window see the keys: Windows never
+    delivers a registered combination to a window.
+  - The notices at the start (`HOTKEY_TAKEN`, `HOTKEY_FAILED`, `HOTKEY_SAME_AS_ANOTHER`) send the person to this
+    window, and name a shortcut by what it does, not by its key in `config.json`.
+  - Both windows are `Toplevel`s of one hidden root on one thread (`window_thread.py`), drawn with one look
+    (`window_look.py`).
 
 ## 3. Saving a pronunciation empties the fields
 
