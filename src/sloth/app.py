@@ -182,7 +182,8 @@ class App:
                 if captured is None:
                     self._beep()
                     return
-                segments = prepare(captured.html, captured.text, self._pronunciations())
+                segments = prepare(captured.html, captured.text, self._pronunciations(),
+                                   english=bool(self.settings.english_voice))
             except Exception as error:
                 # Traced without the message: an error raised while preparing may quote the text.
                 _log.error("the selection could not be captured or prepared\n%s", logfile.trace(error))
@@ -238,6 +239,12 @@ class App:
         self.settings.voice = voice
         self._reader.set_voices(reading_voices(self.settings))
         self._persist("voice")
+
+    def set_english_voice(self, voice: str) -> None:
+        """`voice` reads English from the next reading; "" reads everything with the Portuguese voice."""
+        self.settings.english_voice = voice
+        self._reader.set_voices(reading_voices(self.settings))
+        self._persist("english_voice")
 
     def _persist(self, name: str) -> None:
         try:
@@ -376,8 +383,9 @@ def _start(tray) -> Callable[[], None]:
             scale),
         lambda: open_settings(config_path, tray.notify))  # when the window cannot be made
     tray.set_menu(lambda: menu_entries(
-        settings, engine_voices(engine, PORTUGUESE_INITIALS), startup_enabled(startup.enabled),
-        app.set_speed, app.set_voice,
+        settings, engine_voices(engine, PORTUGUESE_INITIALS), engine_voices(engine, ENGLISH_INITIALS),
+        startup_enabled(startup.enabled),
+        app.set_speed, app.set_voice, app.set_english_voice,
         show_pronunciations,
         show_shortcuts,
         lambda: open_last_reading(paths.last_reading_file(), tray.notify),

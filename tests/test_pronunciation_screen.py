@@ -198,6 +198,13 @@ def test_hearing_it_as_it_is_today_is_a_real_reading_of_the_word_with_the_saved_
     assert rig.spoken[-1] == [Segment("guit râb", Pause.END)]
 
 
+def test_hearing_it_as_it_is_today_is_portuguese_even_when_the_words_are_english(rig):
+    # The table it is there to try is Portuguese spellings, which only the Portuguese voice reads.
+    rig.screen.open()
+    rig.screen.hear_today("the byte of the file is on the disk", "")
+    assert rig.spoken == [[Segment("the baite of the file is on the disk", Pause.END)]]
+
+
 def test_hearing_it_this_way_says_the_right_field_as_typed(rig):
     rig.screen.open()
     rig.screen.hear_this_way("", "guit rabe, ")

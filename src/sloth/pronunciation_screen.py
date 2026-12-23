@@ -158,10 +158,12 @@ class Screen:
         return self._view(word, spelling)
 
     def hear_today(self, word: str, spelling: str) -> View:
-        """The word as a reading would say it now: the segments `prepare` makes of it with the saved table."""
+        """The word as a reading of Portuguese would say it now: the segments `prepare` makes of it with the saved table.
+        Portuguese even when the words are English, because the table it is there to try is read by the Portuguese
+        voice alone."""
         if not word.strip():
             return self._said("PRON_WORD_EMPTY", word, spelling)
-        segments = prepare(None, word, self._table())
+        segments = prepare(None, word, self._table(), english=False)
         if not segments:
             return self._said("PRON_NOTHING_TO_SAY", word, spelling)
         return self._heard(segments, word, spelling)

@@ -6,8 +6,8 @@ the owner.
 of the program reads a name and never a language. Each sentence is one `Both`, whose two fields are required: a
 sentence written in one language only does not import, and the tests check that both have the same `{placeholders}`.
 
-Only what a person reads lives here. What the voice says stays Portuguese, because the voice is Portuguese; file
-names and log lines are not translated.
+Only what a person reads lives here. What the voice says is not: it is said in the language of the passage it reads,
+by the cleaning in `sloth.speech`, whatever language the program shows; file names and log lines are not translated.
 """
 
 from __future__ import annotations
@@ -26,7 +26,10 @@ class Both(NamedTuple):
 SENTENCES: dict[str, Both] = {
     # Tray menu
     "MENU_SPEED": Both(pt="Velocidade", en="Speed"),
-    "MENU_VOICE": Both(pt="Voz", en="Voice"),
+    "MENU_VOICE": Both(pt="Voz", en="Voice"),  # the Portuguese voice
+    "MENU_ENGLISH_VOICE": Both(pt="Voz para inglês", en="Voice for English"),
+    "MENU_NO_ENGLISH_VOICE": Both(pt="Nenhuma: ler tudo com a voz em português",
+                                  en="None: read everything with the Portuguese voice"),
     "MENU_PRONUNCIATIONS": Both(pt="Abrir as pronúncias", en="Open pronunciations"),
     "MENU_SHORTCUTS": Both(pt="Atalhos", en="Shortcuts"),
     "MENU_LAST_READING": Both(pt="Ver a última leitura", en="See the last reading"),
@@ -158,7 +161,8 @@ SENTENCES: dict[str, Both] = {
     "MODELS_MISMATCH": Both(pt="O arquivo {name} chegou diferente do esperado e foi descartado.",
                             en="The file {name} did not arrive as expected and was discarded."),
 
-    # The owner's pronunciation file, created on first use. The example is the same in both: the voice is Portuguese.
+    # The owner's pronunciation file, created on first use. The example is the same in both: the table is read by the
+    # Portuguese voice alone.
     "PRONUNCIATIONS_HEADER": Both(
         pt="# Aqui você ensina ao Sloth como falar uma palavra.\n"
            "# Escreva uma por linha, assim:  escrito = falado\n"

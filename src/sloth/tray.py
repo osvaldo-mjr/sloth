@@ -34,10 +34,12 @@ def speed_label(speed: float) -> str:
 
 def menu_entries(
     settings: Settings,
-    voices: list[str],
+    voices: list[str],  # the Portuguese voices
+    english_voices: list[str],
     startup_on: bool,
     set_speed: Callable[[float], None],
     set_voice: Callable[[str], None],
+    set_english_voice: Callable[[str], None],  # "" turns English reading off
     open_pronunciations: Callable[[], None],
     open_shortcuts: Callable[[], None],
     open_last_reading: Callable[[], None],
@@ -49,9 +51,14 @@ def menu_entries(
         MenuEntry(speed_label(s), (lambda s=s: set_speed(s)), checked=abs(settings.speed - s) < 0.005) for s in SPEEDS
     )
     names = tuple(MenuEntry(v, (lambda v=v: set_voice(v)), checked=v == settings.voice) for v in voices)
+    english = (MenuEntry(texts.MENU_NO_ENGLISH_VOICE, lambda: set_english_voice(""),
+                         checked=settings.english_voice == ""),
+               *(MenuEntry(v, (lambda v=v: set_english_voice(v)), checked=v == settings.english_voice)
+                 for v in english_voices))
     return [
         MenuEntry(texts.MENU_SPEED, children=speeds),
         MenuEntry(texts.MENU_VOICE, children=names or (MenuEntry(texts.MENU_NO_VOICES),)),
+        MenuEntry(texts.MENU_ENGLISH_VOICE, children=english),
         MenuEntry(texts.MENU_PRONUNCIATIONS, open_pronunciations),
         MenuEntry(texts.MENU_SHORTCUTS, open_shortcuts),
         MenuEntry(texts.MENU_LAST_READING, open_last_reading),

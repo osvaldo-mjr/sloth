@@ -1,15 +1,19 @@
 """The tray menu as data, the files its entries open, and the icon, without a real tray."""
 
+import pytest
+
 from sloth import texts
 from sloth.config import Settings
 from sloth.tray import SPEEDS, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations, open_settings
 
 
-def build(settings=None, voices=("pf_dora", "pm_alex"), startup_on=False, calls=None):
+def build(settings=None, voices=("pf_dora", "pm_alex"), english_voices=("af_heart", "bf_emma"), startup_on=False,
+          calls=None):
     calls = calls if calls is not None else []
     entries = menu_entries(
-        settings or Settings(), list(voices), startup_on,
+        settings or Settings(), list(voices), list(english_voices), startup_on,
         lambda s: calls.append(("speed", s)), lambda v: calls.append(("voice", v)),
+        lambda v: calls.append(("english voice", v)),
         lambda: calls.append("pron"), lambda: calls.append("keys"), lambda: calls.append("last"),
         lambda: calls.append("startup"), lambda: calls.append("quit"),
     )
@@ -19,15 +23,15 @@ def build(settings=None, voices=("pf_dora", "pm_alex"), startup_on=False, calls=
 def test_menu_has_the_labels_of_the_brief_in_order(monkeypatch):
     monkeypatch.setenv("SLOTH_LANG", "pt")
     entries, _ = build()
-    assert [e.label for e in entries] == ["Velocidade", "Voz", "Abrir as pronúncias", "Atalhos", "Ver a última leitura",
-                                          "Abrir com o Windows", "Sair"]
+    assert [e.label for e in entries] == ["Velocidade", "Voz", "Voz para inglês", "Abrir as pronúncias", "Atalhos",
+                                          "Ver a última leitura", "Abrir com o Windows", "Sair"]
 
 
 def test_menu_is_in_english_when_the_language_is_english(monkeypatch):
     monkeypatch.setenv("SLOTH_LANG", "en")
     entries, _ = build(voices=())
-    assert [e.label for e in entries] == ["Speed", "Voice", "Open pronunciations", "Shortcuts", "See the last reading",
-                                          "Start with Windows", "Quit"]
+    assert [e.label for e in entries] == ["Speed", "Voice", "Voice for English", "Open pronunciations", "Shortcuts",
+                                          "See the last reading", "Start with Windows", "Quit"]
     assert [c.label for c in entries[0].children][:2] == ["1.0", "1.1"]
     assert [c.label for c in entries[1].children] == ["No voices available"]
 
@@ -61,10 +65,34 @@ def test_no_voices_shows_one_disabled_line():
     assert only.label == texts.MENU_NO_VOICES and only.action is None
 
 
+@pytest.mark.parametrize("language, none", [
+    ("pt", "Nenhuma: ler tudo com a voz em português"), ("en", "None: read everything with the Portuguese voice")])
+def test_the_english_voices_follow_a_none_entry_and_the_chosen_one_is_marked(monkeypatch, language, none):
+    monkeypatch.setenv("SLOTH_LANG", language)
+    entries, calls = build(Settings(english_voice="bf_emma"))
+    english = entries[2].children
+    assert [(v.label, v.checked) for v in english] == [(none, False), ("af_heart", False), ("bf_emma", True)]
+    english[1].action()
+    english[0].action()
+    assert calls == [("english voice", "af_heart"), ("english voice", "")]
+
+
+def test_none_is_marked_when_english_reading_is_off_and_the_voice_submenu_keeps_the_portuguese_voices():
+    entries, _ = build(Settings(english_voice=""))
+    assert [v.checked for v in entries[2].children] == [True, False, False]
+    assert [v.label for v in entries[1].children] == ["pf_dora", "pm_alex"]
+
+
+def test_with_no_english_voices_listed_none_is_still_offered():
+    entries, _ = build(english_voices=())
+    (only,) = entries[2].children
+    assert only.label == texts.MENU_NO_ENGLISH_VOICE and only.action is not None and only.checked is False
+
+
 def test_startup_mark_follows_the_registry_and_each_entry_calls_its_action():
     entries, calls = build(startup_on=True)
-    assert entries[5].checked is True
-    for entry in entries[2:]:
+    assert entries[6].checked is True
+    for entry in entries[3:]:
         entry.action()
     assert calls == ["pron", "keys", "last", "startup", "quit"]
 

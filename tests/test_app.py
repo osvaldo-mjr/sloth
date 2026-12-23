@@ -150,6 +150,32 @@ def test_set_speed_and_voice_change_save_and_tell_the_reader():
     assert rig.saved == [(rig.settings, "speed"), (rig.settings, "voice")]  # only the key each one changed
 
 
+def test_set_english_voice_saves_it_alone_and_tells_the_reader():
+    rig = Rig()
+    rig.app.set_english_voice("bf_emma")
+    assert rig.settings.english_voice == "bf_emma"
+    assert rig.reader.voices == voices_for("pf_dora", "pt-br", "bf_emma")
+    assert rig.saved == [(rig.settings, "english_voice")]
+
+
+ENGLISH = "The reader opens the file and checks that the settings are valid."
+
+
+def test_an_english_selection_is_prepared_as_english():
+    rig = Rig(captured=Captured(None, ENGLISH))
+    rig.app.on_hotkey()
+    assert [(s.text, s.language) for s in rig.reader.calls[0][1]] == [(ENGLISH, "en")]
+
+
+def test_after_choosing_none_the_next_press_prepares_everything_as_portuguese():
+    rig = Rig(captured=Captured(None, "It costs $9,000 and the file is in the folder."))
+    rig.app.set_english_voice("")
+    assert rig.saved == [(rig.settings, "english_voice")] and rig.settings.english_voice == ""
+    rig.app.on_hotkey()
+    assert [(s.text, s.language) for s in rig.reader.calls[0][1]] == [
+        ("It costs 9000 dólares and the file is in the folder.", "pt")]
+
+
 def test_a_failing_save_does_not_raise():
     rig = Rig()
     rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
