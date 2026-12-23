@@ -127,10 +127,12 @@ for me to adjust". He chose **Ctrl+Alt+F**.
 - Opening the window by the tray item stays as it was: the fields as they
   were, the keyboard in the left field.
 
-A selection all in capitals is a word of its own here, as it is when typed in
-the left field: `GITHUB` opens with an empty right field even though a reading
-says it with the `GitHub` line, because saving it writes a `GITHUB` line that
-leaves `GitHub` alone.
+A selection all in capitals that a reading says with a line of other capitals
+opens on that line: `GITHUB` selected opens with `GitHub` in the left field and
+its spelling in the right one. The person came to fix what they heard, and
+saving `GITHUB` as selected would add a line for the capitals alone and leave
+the one every other capitalisation uses as it was. Typed in the left field,
+`GITHUB` is still a word of its own.
 
 ## One rule of the table changes: capitals
 

@@ -96,9 +96,19 @@ class Screen:
     def open_on(self, word: str) -> View:
         """The rows read afresh from disk, opened on `word` (the pronunciation shortcut's selection): the word in the
         left field and, in the right one, the spelling the table has for it (the owner's or a shipped one, matched as
-        the table matches) or nothing when it has none."""
+        the table matches) or nothing when it has none.
+
+        A selection all in capitals that a reading says with a line of other capitals (`GITHUB`, said with `GitHub`)
+        opens on that line, written as the line is: the person came to fix what they heard, and saving it as typed
+        would add a `GITHUB` line and leave the one every other capitalisation uses as it was."""
         self._status = texts.PRON_APPLIES if self._reload() else texts.PRON_UNREADABLE
         index = self._index_of(word)
+        if index is None:
+            folded = word.strip().casefold()
+            index = next((at for at, row in enumerate(self._rows)
+                          if folded and not row.written.isupper() and row.written.casefold() == folded), None)
+            if index is not None:
+                word = self._rows[index].written
         return self._view(word, "" if index is None else self._rows[index].spoken)
 
     def choose(self, index: int) -> View:

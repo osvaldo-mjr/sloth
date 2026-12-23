@@ -239,17 +239,23 @@ def test_opened_on_a_word_of_the_owners_it_shows_his_spelling_read_afresh(rig):
     assert view.rows[view.selected] == Row("GitHub", "guit rabe", True)
 
 
-def test_opened_on_a_word_all_in_capitals_it_is_a_word_of_its_own_as_the_left_field_always_is(rig):
-    # A reading says GITHUB with the GitHub line, but the left field is a word of the table, and GITHUB saved there is
-    # a line of its own: the row it would replace and the spelling shown are the ones `word_key` pairs it with.
+def test_opened_on_a_word_all_in_capitals_it_opens_on_the_line_a_reading_says_it_with(rig):
+    # A reading says GITHUB with the GitHub line, so that is the line to fix: the left field holds it as it is written.
     view = rig.screen.open_on("GITHUB")
-    assert (view.word, view.spelling, view.selected) == ("GITHUB", "", None)
+    assert (view.word, view.spelling) == ("GitHub", "guit râb")
+    assert view.rows[view.selected] == Row("GitHub", "guit râb", False)
+    assert rig.screen.typed("GITHUB", "").selected is None  # typed in the left field it is still a word of its own
+
+
+def test_opened_on_lowercase_letters_it_does_not_open_on_a_line_all_in_capitals(rig):
+    view = rig.screen.open_on("ram")  # RAM matches only in capitals, so a reading leaves "ram" alone
+    assert (view.word, view.spelling, view.selected) == ("ram", "", None)
 
 
 def test_opened_on_a_word_the_table_does_not_have_the_right_field_is_empty(rig):
     view = rig.screen.open_on("Kubernetes")
     assert (view.word, view.spelling, view.selected, view.removable) == ("Kubernetes", "", None, False)
-    assert rig.screen.open_on("CTRL").spelling == ""  # all in capitals: a word of its own, which is not listed
+    assert rig.screen.open_on("CTRL").word == "Ctrl"  # all in capitals: the line a reading says it with
 
 
 def test_opened_on_nothing_both_fields_are_empty_whatever_they_held(rig):
