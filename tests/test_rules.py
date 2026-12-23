@@ -28,7 +28,7 @@ def test_a_removed_emoji_leaves_no_gap_before_punctuation_or_an_emphasis_marker(
     assert clean("Pronto ✅.") == "Pronto."
     assert clean("Feito 🎉, e agora") == "Feito, e agora"
     assert clean("*Feito ✅*") == "Feito"
-    assert clean("(veja 👇)") == "(veja)"
+    assert clean("(veja 👇)") == "Abre parênteses, veja, fecha parênteses"
     assert clean("Feito✅O") == "Feito O"  # glued between two words, it still separates them
     assert clean("a . b") == "a . b"  # spacing the author wrote is left as written
 
@@ -107,7 +107,7 @@ def test_what_only_looks_like_a_time_is_left_alone(text):
     ("12:15 am", "zero hora e 15 minutos"), ("12:00 AM", "zero hora"), ("12:30 PM", "12 horas e 30 minutos"),
     ("9:00 Am", "9 horas"), ("11:59:59 PM", "23 horas, 59 minutos e 59 segundos"),
     ("às 15:30, na sala", "às 15 horas e 30 minutos, na sala"), ("9:00-18:00", "9 horas-18 horas"),
-    ("15:30.", "15 horas e 30 minutos."), ("(15:30)", "(15 horas e 30 minutos)"), ("9:00 amanhã", "9 horas amanhã"),
+    ("15:30.", "15 horas e 30 minutos."), ("(15:30)", "Abre parênteses, 15 horas e 30 minutos, fecha parênteses"), ("9:00 amanhã", "9 horas amanhã"),
 ])
 def test_a_time_written_with_a_colon_is_said_in_hours_and_minutes(written, spoken):
     assert clean(written) == spoken
@@ -137,7 +137,7 @@ def test_what_only_looks_like_a_time_with_a_colon_is_left_alone(text):
     ("2026-12-23 às 15:30", "23 de dezembro de 2026 às 15 horas e 30 minutos"),
     ("2026-12-23 25:00", "23 de dezembro de 2026 25:00"),  # no time of day, so only the date is said
     ("o prazo é 05/01/2027!", "o prazo é 5 de janeiro de 2027!"), ("em 05/01/2027. Depois", "em 5 de janeiro de 2027. Depois"),
-    ("de 05/01/2027 a 10/01/2027", "de 5 de janeiro de 2027 a 10 de janeiro de 2027"), ("(2026-12-23)", "(23 de dezembro de 2026)"),
+    ("de 05/01/2027 a 10/01/2027", "de 5 de janeiro de 2027 a 10 de janeiro de 2027"), ("(2026-12-23)", "Abre parênteses, 23 de dezembro de 2026, fecha parênteses"),
 ])
 def test_a_date_is_said_with_its_month_by_name(written, spoken):
     assert clean(written) == spoken
@@ -221,7 +221,7 @@ def test_pounds_are_said_in_the_feminine(written, spoken):
     ("$5-$10", "5 dólares-10 dólares"), ("$5 e $10", "5 dólares e 10 dólares"),
     ("de R$ 1.000 a R$ 2.000,50.", "de 1000 reais a 2000 reais e 50 centavos."),
     ("$9,000, $2.5M e 50€", "9000 dólares, 2,5 milhões de dólares e 50 euros"),
-    ("custa $9,000. Depois", "custa 9000 dólares. Depois"), ("($9,000)", "(9000 dólares)"),
+    ("custa $9,000. Depois", "custa 9000 dólares. Depois"), ("($9,000)", "Abre parênteses, 9000 dólares, fecha parênteses"),
     ("$9 milhas", "9 dólares milhas"),
     ("$5 por 2 GB, às 15h30", "5 dólares por 2 gigabaites, às 15 horas e 30 minutos"),
 ])
@@ -253,7 +253,7 @@ def test_what_is_not_an_amount_of_money_is_left_alone(text):
     # dots the Portuguese way, and commas only where there are two or more, which no decimal can be
     ("10.000 usuários", "10000 usuários"), ("1,234,567", "1234567"), ("1.234.567", "1234567"), ("10.000", "10000"),
     ("9.000", "9000"), ("9.000 dólares", "9000 dólares"), ("1.234 kg", "1234 kg"),
-    ("1,000,000,000", "1000000000"), ("são 10.000.", "são 10000."), ("(10.000)", "(10000)"),
+    ("1,000,000,000", "1000000000"), ("são 10.000.", "são 10000."), ("(10.000)", "Abre parênteses, 10000, fecha parênteses"),
     ("10.000-20.000", "10000-20000"), ("de 1.000 a 2.000 pessoas", "de 1000 a 2000 pessoas"),
     ("999,999,999,999,999", "999999999999999"), ("1,234,567 downloads", "1234567 downloads"),
 ])
@@ -264,11 +264,15 @@ def test_a_thousands_separator_is_written_as_plain_digits(written, spoken):
 @pytest.mark.parametrize("text", [
     # the owner's report: "3,141" was read "três mil cento e quarenta e um", and in Portuguese it is "três vírgula um
     # quatro um". One comma between digits is a decimal, however many digits follow it, unless a currency says otherwise.
-    "3,141", "10,000", "9,000", "10,000 usuários", "9,000 dólares", "1,234 kg", "são 10,000.", "(10,000)",
+    "3,141", "10,000", "9,000", "10,000 usuários", "9,000 dólares", "1,234 kg", "são 10,000.",
     "10,000-20,000", "de 1,000 a 2,000 pessoas", "999,999", "pi é 3,141 e pronto",
 ])
 def test_one_comma_between_digits_is_a_portuguese_decimal_and_is_left_as_written(text):
     assert clean(text) == text
+
+
+def test_a_decimal_comma_is_left_as_written_inside_an_aside_too():
+    assert clean("(10,000)") == "Abre parênteses, 10,000, fecha parênteses"
 
 
 @pytest.mark.parametrize("written, spoken", [

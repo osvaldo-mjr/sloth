@@ -122,3 +122,27 @@ def test_a_line_of_100000_characters_made_of_colons_is_prepared_in_under_a_secon
     began = time.perf_counter()
     assert prepare(None, line, {})
     assert time.perf_counter() - began < 1.0
+
+
+def test_an_aside_is_announced_in_the_segment_it_belongs_to():
+    assert prepare(None, "O arquivo (config.json) fica na pasta.", {}) == [
+        S("O arquivo, abre parênteses, config.json, fecha parênteses, fica na pasta.", P.END)]
+
+
+def test_a_pronunciation_is_applied_to_what_an_aside_holds_and_to_its_plural():
+    assert prepare(None, "Veja (applications) agora.", {"application": "apliqueichon"}) == [
+        S("Veja, abre parênteses, apliqueichons, fecha parênteses, agora.", P.END)]
+
+
+def test_a_quotation_of_a_whole_sentence_is_cut_where_its_sentences_end():
+    assert prepare(None, 'Ele disse: "Vamos embora. Já é tarde." Depois saiu.', {}) == [
+        S("Ele disse:", P.SENTENCE), S("abre aspas, Vamos embora.", P.SENTENCE), S("Já é tarde.", P.SENTENCE),
+        S("Fecha aspas.", P.SENTENCE), S("Depois saiu.", P.END)]
+
+
+@pytest.mark.parametrize("unit", ["(a ", ") ", '"a b c d ', '" ', "(a (b ", "a) ", "“a ”", " – ", "(" * 7, ") " * 3])
+def test_one_line_of_100000_characters_of_marks_is_prepared_in_under_a_second(unit):
+    line = (unit * (100_000 // len(unit) + 1))[:100_000]
+    began = time.perf_counter()
+    prepare(None, line, {})  # a line of marks alone says nothing, and the answer is only that it comes at once
+    assert time.perf_counter() - began < 1.0

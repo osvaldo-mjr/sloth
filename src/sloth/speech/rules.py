@@ -2,12 +2,15 @@
 misread (an amount of money, a date, a time like 15h30 or 15:30, a size after a number, a number's separators) as a
 person says them, and leaves the rest as it was written.
 
-`clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
+`clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line. The
+last three steps, which say parentheses, quotations and dashes, live in `asides.py` and are listed here in their order.
 """
 
 import re
 import unicodedata
 from typing import NamedTuple
+
+from sloth.speech.asides import dashes_as_breaths, parentheses_in_words, quotations_in_words
 
 # -- what counts as an emoji, a decoration or an arrow ------------------------------------------------------------
 # The one place that decides it, by Unicode ranges. There is no emoji library on purpose: these ranges are the
@@ -454,6 +457,9 @@ _STEPS = (
     _sizes_to_words,
     _numbers_as_said,
     _times_to_words,
+    dashes_as_breaths,  # the three below run last: they put words and commas around what the rules above have read
+    quotations_in_words,
+    parentheses_in_words,
     _nothing_to_say,
 )
 

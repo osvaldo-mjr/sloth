@@ -1,0 +1,29 @@
+# What an assistant's answer sounds like when it holds asides, quotations and dashes: an aside, one inside another, a
+# short quoted name left alone, a quotation of four words, one of a whole sentence, a call like f(x) and arquivo(s)
+# left as written, a lettered list, a smiley, and the dashes (a dialogue dash dropped, an em dash left for the voice,
+# an en dash made a comma). Made up, in the shape of the owner's report of 2026-12-23.
+== text
+O leitor lê o arquivo (config.json) na inicialização. Se faltar (e isso acontece (raramente) em pastas novas), ele cria um padrão.
+Clique em "Salvar" e depois diga "pode construir isso agora" para o assistente. Ele respondeu: "Vamos embora agora. Já é tarde." Depois saiu.
+Chame f(x) e depois print() para ver o resultado, e confira o arquivo(s) gerado(s).
+Escolha uma opção:
+a) Ctrl+Shift+Espaço (o padrão)
+b) Ctrl+Shift+A
+— Funciona? — perguntou ele — porque a placa – a nova – é rápida.
+Custa (R$ 9,00) e vence em (05/01/2027). Pronto :)
+== spoken
+O leitor lê o arquivo, abre parênteses, config.json, fecha parênteses, na inicialização. >> sentence
+Se faltar, abre parênteses, e isso acontece, abre parênteses, raramente, fecha parênteses, em pastas novas, fecha parênteses, ele cria um padrão. >> line
+Clique em "Salvar" e depois diga, abre aspas, pode construir isso agora, fecha aspas, para o assistente. >> sentence
+Ele respondeu: >> sentence
+abre aspas, Vamos embora agora. >> sentence
+Já é tarde. >> sentence
+Fecha aspas. >> sentence
+Depois saiu. >> sentence
+Chame f(x) e depois print() para ver o resultado, e confira o arquivo(s) gerado(s). >> line
+Escolha uma opção: >> line
+a) contrôu+Shift+Espaço, abre parênteses, o padrão, fecha parênteses >> line
+b) contrôu+Shift+A >> line
+Funciona? — perguntou ele — porque a placa, a nova, é rápida. >> line
+Custa, abre parênteses, 9 reais, fecha parênteses, e vence em, abre parênteses, 5 de janeiro de 2027, fecha parênteses. >> sentence
+Pronto :) >> end
