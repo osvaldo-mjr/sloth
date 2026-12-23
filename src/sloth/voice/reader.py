@@ -1,5 +1,6 @@
-"""Runs one reading at a time: synthesizes segments a few ahead of the sound, cuts it at once on stop or pause, goes on
-from the start of the segment a pause cut, and unloads the engine after idle time."""
+"""Runs one reading at a time: synthesizes segments a few ahead of the sound, each with the voice of its own language,
+cuts it at once on stop or pause, goes on from the start of the segment a pause cut, and unloads the engine after idle
+time."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import numpy as np
 
 from sloth.speech.segments import Pause, Segment
 from sloth.voice.engine import NothingToSay
+from sloth.voice.voices import Voice
 
 AHEAD = 6
 _POLL = 0.05
@@ -47,6 +49,7 @@ class Reader:
         player: Any,
         pauses_ms: Mapping[Pause, int],
         idle_seconds: float,
+        voices: Mapping[str, Voice],  # the voice of each segment language, `voices.voices_for`
         on_error: Callable[[Exception], None] = lambda error: None,
         timer: Callable[[float, Callable[[], None]], Any] = _daemon_timer,
     ) -> None:
@@ -60,7 +63,7 @@ class Reader:
         self._engine_lock = threading.Lock()  # serializes engine calls
         self._current: _Reading | None = None
         self._idle_timer: Any = None
-        self._voice: str | None = None
+        self._voices = dict(voices)
         self._warm: threading.Thread | None = None
         self._down = False
 
@@ -90,8 +93,10 @@ class Reader:
                 self._cancel(previous)
             reading = _Reading(previous)
             self._current = reading
+            # The voices as they are now: one changed from the tray is used from the next reading.
             reading.thread = threading.Thread(
-                target=self._run, args=(reading, list(segments), speed), name="sloth-reading", daemon=True
+                target=self._run, args=(reading, list(segments), speed, dict(self._voices)), name="sloth-reading",
+                daemon=True
             )
             reading.thread.start()
 
@@ -134,8 +139,10 @@ class Reader:
             self._warm = threading.Thread(target=self._load, name="sloth-warm-up", daemon=True)
             self._warm.start()
 
-    def set_voice(self, voice: str) -> None:
-        self._voice = voice
+    def set_voices(self, voices: Mapping[str, Voice]) -> None:
+        """The voice of each segment language, from the next reading on."""
+        with self._control:
+            self._voices = dict(voices)
 
     def shutdown(self) -> None:
         with self._control:
@@ -214,7 +221,7 @@ class Reader:
             if not self._active(self._current):
                 self._arm_idle()
 
-    def _run(self, reading: _Reading, segments: list[Segment], speed: float) -> None:
+    def _run(self, reading: _Reading, segments: list[Segment], speed: float, voices: dict[str, Voice]) -> None:
         error: Exception | None = None
         try:
             if reading.previous is not None and reading.previous.thread is not None:
@@ -222,9 +229,7 @@ class Reader:
             reading.previous = None
             if reading.cancel.is_set():
                 return
-            if self._voice is not None:
-                self._engine.voice = self._voice
-            self._play_all(reading, segments, speed)
+            self._play_all(reading, segments, speed, voices)
         except Exception as caught:
             if not reading.cancel.is_set():
                 error = caught
@@ -239,11 +244,12 @@ class Reader:
             if error is not None:
                 self._on_error(error)
 
-    def _play_all(self, reading: _Reading, segments: list[Segment], speed: float) -> None:
+    def _play_all(self, reading: _Reading, segments: list[Segment], speed: float, voices: dict[str, Voice]) -> None:
         pieces: queue.Queue = queue.Queue(maxsize=AHEAD)
         halt = threading.Event()  # the consumer is gone: the producer must not wait for room
         producer = threading.Thread(
-            target=self._produce, args=(reading, halt, segments, speed, pieces), name="sloth-synthesis", daemon=True
+            target=self._produce, args=(reading, halt, segments, speed, voices, pieces), name="sloth-synthesis",
+            daemon=True
         )
         producer.start()
         try:
@@ -295,7 +301,8 @@ class Reader:
                     return True
             reading.cancel.wait(_POLL)  # a cancel wakes it at once; a go-on within _POLL
 
-    def _produce(self, reading: _Reading, halt: threading.Event, segments: list[Segment], speed: float, pieces: queue.Queue) -> None:
+    def _produce(self, reading: _Reading, halt: threading.Event, segments: list[Segment], speed: float,
+                 voices: dict[str, Voice], pieces: queue.Queue) -> None:
         def put(item: Any) -> bool:
             while not (reading.cancel.is_set() or halt.is_set()):
                 try:
@@ -312,8 +319,9 @@ class Reader:
                 with self._engine_lock:
                     if reading.cancel.is_set() or halt.is_set():
                         return
+                    voice = voices.get(segment.language) or voices["pt"]
                     try:
-                        samples = self._engine.speak(segment.text, speed)
+                        samples = self._engine.speak(segment.text, speed, voice.name, voice.language)
                     except NothingToSay:
                         # One unpronounceable segment loses itself, not the reading; its pause still sounds.
                         _log.warning("a segment of %d characters had nothing the voice could say; skipped",

@@ -20,6 +20,7 @@ from sloth.speech import prepare
 from sloth.speech.pronounce import builtin_pronunciations, merge_pronunciations, parse_pronunciations
 from sloth.speech.segments import Segment
 from sloth.voice.engine import SAMPLE_RATE, ModelMissing, is_card_failure
+from sloth.voice.voices import ENGLISH_INITIALS, PORTUGUESE_INITIALS, Voice, voices_for
 
 _log = logging.getLogger(__name__)
 _LONGEST_WORD = 40  # characters: a selection longer than this is not a word to teach
@@ -131,6 +132,11 @@ def selected_word(captured: Captured | None) -> str | None:
     return word
 
 
+def reading_voices(settings: Settings) -> dict[str, Voice]:
+    """The voice of each segment language, as the settings hold them now."""
+    return voices_for(settings.voice, settings.language, settings.english_voice)
+
+
 def startup_enabled(enabled: Callable[[], bool]) -> bool:
     try:
         return enabled()
@@ -230,7 +236,7 @@ class App:
 
     def set_voice(self, voice: str) -> None:
         self.settings.voice = voice
-        self._reader.set_voice(voice)
+        self._reader.set_voices(reading_voices(self.settings))
         self._persist("voice")
 
     def _persist(self, name: str) -> None:
@@ -340,10 +346,10 @@ def _start(tray) -> Callable[[], None]:
         _log.warning("the old last reading could not be deleted", exc_info=True)
 
     model, voices = voice_files(paths.models_dir())
-    engine = KokoroEngine(model, voices, settings.voice, settings.language)
+    engine = KokoroEngine(model, voices)
     beep = ShortTone(Player)  # its own player each time, so it never cuts or waits for a reading
     reader_holder: list[App] = []
-    reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60,
+    reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60, reading_voices(settings),
                     on_error=lambda error: reader_holder[0].on_error(error))
 
     table = PronunciationTable(paths.pronunciations_file(), tray.notify)
@@ -370,7 +376,7 @@ def _start(tray) -> Callable[[], None]:
             scale),
         lambda: open_settings(config_path, tray.notify))  # when the window cannot be made
     tray.set_menu(lambda: menu_entries(
-        settings, engine_voices(engine), startup_enabled(startup.enabled),
+        settings, engine_voices(engine, PORTUGUESE_INITIALS), startup_enabled(startup.enabled),
         app.set_speed, app.set_voice,
         show_pronunciations,
         show_shortcuts,
@@ -390,9 +396,10 @@ def _start(tray) -> Callable[[], None]:
     return stop
 
 
-def engine_voices(engine) -> list[str]:
+def engine_voices(engine, initials: str) -> list[str]:
+    """The voices whose names start with one of `initials`, or none when they cannot be listed."""
     try:
-        return engine.voices()
+        return engine.voices(initials)
     except Exception:
         _log.warning("the voices could not be listed", exc_info=True)
         return []

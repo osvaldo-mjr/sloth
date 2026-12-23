@@ -1,4 +1,5 @@
-"""The installer's voice check: load the voice on the card and make it say one short sentence, never played.
+"""The installer's voice check: load the voice on the card and make the Portuguese voice say one short sentence, never
+played.
 
 `python -m sloth.check` exits 0 and prints nothing when it worked; 3 when the card could not be used; 1 when anything
 else failed. On failure it prints one line, `Type: message`. The library's start-up warnings are kept off the console
@@ -25,12 +26,14 @@ def _engine():
 
 def run(make_engine: Callable[[], object] = _engine, out: TextIO | None = None) -> int:
     """The check itself: the exit code, and on failure its one line written to `out` (stdout by default)."""
+    from sloth.config import Settings
     from sloth.voice.engine import is_card_failure
 
+    defaults = Settings()
     try:
         engine = make_engine()
         engine.load()
-        samples = engine.speak(SENTENCE, 1.0)
+        samples = engine.speak(SENTENCE, 1.0, defaults.voice, defaults.language)
         if len(samples) == 0:
             raise RuntimeError("the voice gave no sound for the test sentence")
     except Exception as error:

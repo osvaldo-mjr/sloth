@@ -9,7 +9,7 @@ import argparse
 import html
 import sys
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 from casefile import load_case  # noqa: E402
 
 SPEED = 1.3
+VOICE, LANGUAGE = "pf_dora", "pt-br"  # every clip on the page is Portuguese
 CASE = Path(__file__).resolve().parent.parent / "tests" / "cases" / "navegador-resposta.txt"
 LAST_SPOKEN_OF_THE_STRETCH = "2. Abra o novo"  # the stretch runs from the heading through the numbered list
 
@@ -85,10 +86,10 @@ def pauses_for(line_item: int, paragraph: int, heading: int) -> dict[Pause, int]
 def stretch_segments() -> list[Segment]:
     """The prepared segments of case 1, from the heading through `2. Abra o novo`; the last one ends the clip."""
     case = load_case(CASE)
-    segments = prepare(case.html, "", builtin_pronunciations())
+    segments = prepare(case.html, "", builtin_pronunciations(), english=False)
     texts = [segment.text for segment in segments]
     stretch = segments[: texts.index(LAST_SPOKEN_OF_THE_STRETCH) + 1]
-    stretch[-1] = Segment(stretch[-1].text, Pause.END)
+    stretch[-1] = replace(stretch[-1], pause=Pause.END)
     return stretch
 
 
@@ -96,7 +97,7 @@ def render(engine: KokoroEngine, segments: list[Segment], pauses: dict[Pause, in
     """Each segment's audio followed by its pause as silence: the sound the program would make."""
     parts = []
     for segment in segments:
-        parts.append(engine.speak(segment.text, SPEED))
+        parts.append(engine.speak(segment.text, SPEED, VOICE, LANGUAGE))
         parts.append(np.zeros(round(SAMPLE_RATE * pauses[segment.pause] / 1000), dtype=np.float32))
     return np.concatenate(parts)
 
@@ -180,7 +181,7 @@ def main(argv: list[str]) -> int:
     try:
         engine.load()
         # 1. the old way: the plain text as one piece
-        old = save("1-como-era.wav", engine.speak(OLD_WAY_TEXT, SPEED))
+        old = save("1-como-era.wav", engine.speak(OLD_WAY_TEXT, SPEED, VOICE, LANGUAGE))
         # 2. the three sets; "de início" has the starting pauses, so it is also how it will be (comparison 1)
         set_clips, set_seconds = {}, {}
         for name, numbers in PAUSE_SETS.items():
@@ -194,7 +195,7 @@ def main(argv: list[str]) -> int:
         ram_clips = []
         for writing, file in RAM_WRITINGS:
             sentence = RAM_SENTENCE.replace("RAM", writing)
-            ram_clips.append(Clip(file, f"RAM escrito “{writing}”", "Como a voz diz a sigla.", save(file, engine.speak(sentence, SPEED))))
+            ram_clips.append(Clip(file, f"RAM escrito “{writing}”", "Como a voz diz a sigla.", save(file, engine.speak(sentence, SPEED, VOICE, LANGUAGE))))
     finally:
         engine.unload()
 

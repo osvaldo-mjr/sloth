@@ -14,6 +14,7 @@ from sloth.app import (App, PronunciationTable, ShortTone, bound_capture, captur
 from sloth.capture import Captured
 from sloth.config import Settings
 from sloth.voice.engine import GpuUnavailable, ModelMissing
+from sloth.voice.voices import voices_for
 
 
 class FakeReader:
@@ -21,7 +22,7 @@ class FakeReader:
         self.reading = False
         self.paused = False
         self.calls = []
-        self.voice = None
+        self.voices = None
 
     def start(self, segments, speed):
         self.calls.append(("start", list(segments), speed))
@@ -39,8 +40,8 @@ class FakeReader:
         self.calls.append(("go on",))
         self.paused = False
 
-    def set_voice(self, voice):
-        self.voice = voice
+    def set_voices(self, voices):
+        self.voices = voices
 
 
 NO_WINDOW = {"capture_word": lambda: None, "open_pronunciations": lambda word: None}
@@ -145,7 +146,7 @@ def test_set_speed_and_voice_change_save_and_tell_the_reader():
     rig.app.set_speed(1.5)
     rig.app.set_voice("pm_alex")
     assert rig.settings.speed == 1.5 and rig.settings.voice == "pm_alex"
-    assert rig.reader.voice == "pm_alex"
+    assert rig.reader.voices == voices_for("pm_alex", "pt-br", "af_heart")
     assert rig.saved == [(rig.settings, "speed"), (rig.settings, "voice")]  # only the key each one changed
 
 

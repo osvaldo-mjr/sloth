@@ -1,4 +1,6 @@
-"""Measures the voice on one text file: load time, time to first audio, synthesis time against audio length, and video memory."""
+"""Measures the voice on one text file: load time, time to first audio, synthesis time against audio length, and video memory.
+
+Each segment is said by the voice of its language, with the starting settings, as a reading would say it."""
 
 from __future__ import annotations
 
@@ -8,9 +10,11 @@ import sys
 import time
 from pathlib import Path
 
+from sloth.config import Settings
 from sloth.speech import prepare
 from sloth.speech.pronounce import builtin_pronunciations
 from sloth.voice.engine import SAMPLE_RATE, KokoroEngine
+from sloth.voice.voices import voices_for
 
 
 def used_memory_mib() -> str:
@@ -28,7 +32,9 @@ def main(argv: list[str]) -> int:
         print("usage: python tools/measure.py <text file>")
         return 2
     text = Path(argv[1]).read_text(encoding="utf-8")
-    segments = prepare(None, text, builtin_pronunciations())
+    settings = Settings()
+    segments = prepare(None, text, builtin_pronunciations(), english=bool(settings.english_voice))
+    voices = voices_for(settings.voice, settings.language, settings.english_voice)
     models = Path(os.environ["LOCALAPPDATA"]) / "Sloth" / "models"
     engine = KokoroEngine(models / "kokoro-v1.0.onnx", models / "voices-v1.0.bin")
 
@@ -43,7 +49,8 @@ def main(argv: list[str]) -> int:
     first_audio = None
     for segment in segments:
         began = time.perf_counter()
-        samples = engine.speak(segment.text, 1.3)
+        voice = voices[segment.language]
+        samples = engine.speak(segment.text, settings.speed, voice.name, voice.language)
         took = time.perf_counter() - began
         synthesis += took
         audio_seconds += len(samples) / SAMPLE_RATE

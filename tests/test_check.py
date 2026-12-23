@@ -19,10 +19,10 @@ class FakeEngine:
         if self.load_error:
             raise self.load_error
 
-    def speak(self, text, speed):
+    def speak(self, text, speed, voice, language):
         if self.speak_error:
             raise self.speak_error
-        self.spoken.append(text)
+        self.spoken.append((text, voice, language))
         return self.samples
 
 
@@ -35,7 +35,7 @@ def run(engine=None, make=None):
 def test_a_voice_that_speaks_is_exit_code_0_and_prints_nothing():
     engine = FakeEngine()
     assert run(engine) == (0, "")
-    assert engine.spoken == [check.SENTENCE] and check.SENTENCE.strip()
+    assert engine.spoken == [(check.SENTENCE, "pf_dora", "pt-br")] and check.SENTENCE.strip()  # the Portuguese voice
 
 
 def test_a_session_that_is_not_on_the_card_is_exit_code_3():

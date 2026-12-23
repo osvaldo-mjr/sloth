@@ -1,5 +1,6 @@
-"""KokoroEngine.load against a fake onnxruntime and a fake kokoro_onnx: telemetry off first, quiet start-up, and the
-refusal of a session that did not land on the card. No card, no model is touched."""
+"""KokoroEngine against a fake onnxruntime and a fake kokoro_onnx: telemetry off first, quiet start-up, the refusal of
+a session that did not land on the card, what each call hands the library, and the voices listed by their initials. No
+card, no model is touched."""
 
 import sys
 import types
@@ -49,6 +50,7 @@ class FakeOnnxRuntime(types.ModuleType):
 class FakeKokoro:
     created: list[object] = []
     texts: list[str] = []
+    calls: list[tuple] = []
     fail_with: Exception | None = None
 
     @classmethod
@@ -58,6 +60,7 @@ class FakeKokoro:
 
     def create(self, text, voice, speed, lang):
         FakeKokoro.texts.append(text)
+        FakeKokoro.calls.append((text, voice, speed, lang))
         if FakeKokoro.fail_with is not None:
             raise FakeKokoro.fail_with
         return [0.0] * 10, 24000
@@ -69,7 +72,7 @@ def fakes(monkeypatch, tmp_path):
         runtime = FakeOnnxRuntime(lands_on)
         kokoro = types.ModuleType("kokoro_onnx")
         kokoro.Kokoro = FakeKokoro
-        FakeKokoro.created, FakeKokoro.texts, FakeKokoro.fail_with = [], [], None
+        FakeKokoro.created, FakeKokoro.texts, FakeKokoro.calls, FakeKokoro.fail_with = [], [], [], None
         monkeypatch.setitem(sys.modules, "onnxruntime", runtime)
         monkeypatch.setitem(sys.modules, "kokoro_onnx", kokoro)
         model, voices = tmp_path / "m.onnx", tmp_path / "v.bin"
@@ -107,21 +110,47 @@ def test_a_segment_with_nothing_to_phonemize_raises_nothing_to_say_without_its_t
     runtime, engine = fakes(["CUDAExecutionProvider"])
     FakeKokoro.fail_with = ValueError("Nothing to synthesize, 'segredo' produced no phonemes")
     with pytest.raises(NothingToSay) as caught:
-        engine.speak("segredo", 1.3)
+        engine.speak("segredo", 1.3, "pf_dora", "pt-br")
     assert "segredo" not in str(caught.value) and caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
 def test_the_library_is_given_the_segment_after_a_comma_so_its_first_sound_is_not_clipped(fakes):
     runtime, engine = fakes(["CUDAExecutionProvider"])
-    engine.speak("criar o arquivo", 1.3)
-    assert FakeKokoro.texts == [", criar o arquivo"]
+    engine.speak("criar o arquivo", 1.3, "pf_dora", "pt-br")
+    engine.speak("create the file", 1.3, "af_heart", "en-us")
+    assert FakeKokoro.texts == [", criar o arquivo", ", create the file"]
+
+
+def test_each_call_is_spoken_with_the_voice_and_the_phonemizer_language_it_was_given(fakes):
+    runtime, engine = fakes(["CUDAExecutionProvider"])
+    engine.speak("Olá.", 1.3, "pf_dora", "pt-br")
+    engine.speak("Hello there.", 1.5, "bf_emma", "en-gb")
+    engine.speak("Olá de novo.", 1.3, "pm_alex", "pt-br")
+    assert [call[1:] for call in FakeKokoro.calls] == [("pf_dora", 1.3, "pt-br"), ("bf_emma", 1.5, "en-gb"),
+                                                       ("pm_alex", 1.3, "pt-br")]
+    assert FakeKokoro.created and len(FakeKokoro.created) == 1  # one session for every voice and language
+
+
+def test_the_voices_are_listed_by_their_initials_sorted_without_loading(tmp_path):
+    import numpy as np
+
+    voices = tmp_path / "voices.bin"
+    with voices.open("wb") as file:
+        np.savez(file, **{name: np.zeros(1) for name in ("pm_alex", "af_heart", "bm_george", "pf_dora", "af_bella",
+                                                          "jf_alpha", "bf_emma", "am_adam")})
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"")
+    engine = KokoroEngine(model, voices)
+    assert engine.voices("p") == ["pf_dora", "pm_alex"]
+    assert engine.voices("ab") == ["af_bella", "af_heart", "am_adam", "bf_emma", "bm_george"]
+    assert not engine.loaded
 
 
 @pytest.mark.parametrize("text", ["", "   ", "\n\t "])
 def test_a_blank_segment_raises_nothing_to_say_without_calling_the_library(fakes, text):
     runtime, engine = fakes(["CUDAExecutionProvider"])
     with pytest.raises(NothingToSay):
-        engine.speak(text, 1.3)
+        engine.speak(text, 1.3, "pf_dora", "pt-br")
     assert FakeKokoro.texts == []
 
 
@@ -129,14 +158,14 @@ def test_the_length_reported_for_a_segment_does_not_count_the_lead_in(fakes):
     runtime, engine = fakes(["CUDAExecutionProvider"])
     FakeKokoro.fail_with = ValueError("Nothing to synthesize, 'abc' produced no phonemes")
     with pytest.raises(NothingToSay, match="3 characters"):
-        engine.speak("abc", 1.3)
+        engine.speak("abc", 1.3, "pf_dora", "pt-br")
 
 
 def test_any_other_value_error_is_left_as_it_is(fakes):
     runtime, engine = fakes(["CUDAExecutionProvider"])
     FakeKokoro.fail_with = ValueError("Speed should be between 0.5 and 2.0, got 2.4")
     with pytest.raises(ValueError, match="Speed"):
-        engine.speak("x", 2.4)
+        engine.speak("x", 2.4, "pf_dora", "pt-br")
 
 
 def test_which_errors_mean_the_card():

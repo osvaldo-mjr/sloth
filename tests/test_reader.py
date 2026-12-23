@@ -1,5 +1,5 @@
 """Reader against a fake engine, a fake player and a fake timer: order, stop, pause, replacement, look-ahead, idle unload,
-errors, voice."""
+errors, the voice of each language."""
 
 import logging
 import threading
@@ -10,15 +10,16 @@ import numpy as np
 from sloth.speech.segments import Pause, Segment
 from sloth.voice.engine import GpuUnavailable, NothingToSay
 from sloth.voice.reader import Reader
+from sloth.voice.voices import Voice, voices_for
 
 PAUSES = {Pause.CLAUSE: 120, Pause.SENTENCE: 250, Pause.LINE: 350, Pause.ITEM: 350, Pause.CELL: 200,
           Pause.PARAGRAPH: 600, Pause.HEADING: 800, Pause.END: 0}
 S = Segment
+VOICES = voices_for("pf_dora", "pt-br", "af_heart")
 
 
 class FakeEngine:
     def __init__(self, delay=0.0, error=None, load_delay=0.0, hold=None):
-        self.voice = "pf_dora"
         self.load_delay = load_delay
         self.hold = hold  # an Event speak waits for, to keep a synthesis in flight
         self.delay = delay
@@ -41,7 +42,7 @@ class FakeEngine:
         self.loaded = False
         self.unloads += 1
 
-    def speak(self, text, speed):
+    def speak(self, text, speed, voice, language):
         if self.error is not None:
             raise self.error
         self.load()
@@ -50,7 +51,7 @@ class FakeEngine:
         if self.delay:
             time.sleep(self.delay)
         self.spoken.append(text)
-        self.voices_used.append(self.voice)
+        self.voices_used.append((voice, language))
         return np.zeros(240, dtype=np.float32)
 
 
@@ -128,7 +129,7 @@ def make(engine=None, player=None, errors=None):
     engine = engine or FakeEngine()
     player = player or FakePlayer()
     sink = errors if errors is not None else []
-    reader = Reader(engine, player, PAUSES, 300.0, on_error=sink.append, timer=FakeTimer)
+    reader = Reader(engine, player, PAUSES, 300.0, VOICES, on_error=sink.append, timer=FakeTimer)
     return reader, engine, player
 
 
@@ -342,10 +343,10 @@ def test_a_segment_the_voice_cannot_pronounce_is_skipped_and_logged_without_its_
     engine = FakeEngine()
     speak = engine.speak
 
-    def refusing(text, speed):
+    def refusing(text, *rest):
         if text == secret:
             raise NothingToSay("a segment of 7 characters produced no phonemes")
-        return speak(text, speed)
+        return speak(text, *rest)
 
     engine.speak = refusing
     reader, engine, player = make(engine, errors=errors)
@@ -359,17 +360,37 @@ def test_a_segment_the_voice_cannot_pronounce_is_skipped_and_logged_without_its_
     reader.shutdown()
 
 
-def test_set_voice_holds_from_the_next_reading():
+def test_each_segment_is_spoken_with_the_voice_and_phonemizer_language_of_its_own_language_in_order():
+    reader, engine, player = make()
+    reader.start([S("a", Pause.SENTENCE), S("b", Pause.PARAGRAPH, "en"), S("c", Pause.SENTENCE, "en"),
+                  S("d", Pause.END)], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    assert engine.spoken == ["a", "b", "c", "d"]
+    assert engine.voices_used == [("pf_dora", "pt-br"), ("af_heart", "en-us"), ("af_heart", "en-us"),
+                                  ("pf_dora", "pt-br")]
+    reader.shutdown()
+
+
+def test_a_british_voice_is_read_as_british_english():
+    reader, engine, player = make()
+    reader.set_voices(voices_for("pf_dora", "pt-br", "bf_emma"))
+    reader.start([S("a", Pause.END, "en")], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    assert engine.voices_used == [("bf_emma", "en-gb")]
+    reader.shutdown()
+
+
+def test_voices_changed_during_a_reading_hold_from_the_next_reading():
     reader, engine, player = make(player=FakePlayer(block_first=True))
-    reader.start([S("a", Pause.END), S("b", Pause.END)], 1.3)
+    reader.start([S("a", Pause.END), S("b", Pause.END, "en")], 1.3)
     assert player.played.wait(2)
-    reader.set_voice("pm_alex")
+    reader.set_voices({"pt": Voice("pm_alex", "pt-br"), "en": Voice("bm_george", "en-gb")})
     player.gate.set()
     assert wait_for(lambda: not reader.reading)
-    assert engine.voices_used == ["pf_dora", "pf_dora"]
-    reader.start([S("c", Pause.END)], 1.3)
-    assert wait_for(lambda: len(engine.voices_used) == 3 and not reader.reading)
-    assert engine.voices_used[-1] == "pm_alex"
+    assert engine.voices_used == [("pf_dora", "pt-br"), ("af_heart", "en-us")]
+    reader.start([S("c", Pause.END), S("d", Pause.END, "en")], 1.3)
+    assert wait_for(lambda: len(engine.voices_used) == 4 and not reader.reading)
+    assert engine.voices_used[2:] == [("pm_alex", "pt-br"), ("bm_george", "en-gb")]
     reader.shutdown()
 
 
@@ -412,8 +433,8 @@ def test_shutdown_leaves_no_thread_alive():
 class SizedEngine(FakeEngine):
     """Ten samples per character, so each segment's sound can be told apart in the player's log."""
 
-    def speak(self, text, speed):
-        super().speak(text, speed)
+    def speak(self, text, *rest):
+        super().speak(text, *rest)
         return np.zeros(10 * len(text), dtype=np.float32)
 
 
@@ -643,10 +664,10 @@ def test_an_engine_error_while_paused_ends_the_reading_as_it_would_while_soundin
     engine = SizedEngine()
     speak = engine.speak
 
-    def failing_on_the_second(text, speed):
+    def failing_on_the_second(text, *rest):
         if text == "bb":
             raise GpuUnavailable("no card")
-        return speak(text, speed)
+        return speak(text, *rest)
 
     engine.speak = failing_on_the_second
     reader, engine, player = held(errors, engine)
