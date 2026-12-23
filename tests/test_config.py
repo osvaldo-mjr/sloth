@@ -37,7 +37,7 @@ def test_defaults_are_not_shared_between_instances():
 def test_round_trip(tmp_path):
     path = tmp_path / "sub" / "config.json"
     s = Settings(speed=1.8, voice="pm_alex", idle_minutes=0, hotkey="ctrl+alt+f9",
-                 keep_last_reading=False)
+                 pronunciation_hotkey="ctrl+alt+f10", keep_last_reading=False)
     s.pauses_ms["sentence"] = 400
     save_settings(path, s)
     assert load(path) == (s, False)
@@ -59,6 +59,8 @@ def test_each_bad_value_falls_back_alone(tmp_path):
         ("speed", True, "speed"), ("idle_minutes", -1, "idle_minutes"),
         ("idle_minutes", "x", "idle_minutes"), ("voice", "", "voice"), ("voice", 3, "voice"),
         ("language", "", "language"), ("hotkey", "bad+x", "hotkey"), ("hotkey", 5, "hotkey"),
+        ("pronunciation_hotkey", "bad+x", "pronunciation_hotkey"), ("pronunciation_hotkey", "", "pronunciation_hotkey"),
+        ("pronunciation_hotkey", 5, "pronunciation_hotkey"),
         ("keep_last_reading", 1, "keep_last_reading"),
     ]
     for key, value, field in cases:
@@ -146,10 +148,27 @@ def test_defaults_are_written_when_there_is_no_file(tmp_path):
     write_defaults(path)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data == {"speed": 1.3, "voice": "pf_dora", "language": "pt-br", "idle_minutes": 5,
-                    "hotkey": "ctrl+shift+space", "copy_chord": "ctrl+c", "keep_last_reading": True,
+                    "hotkey": "ctrl+shift+space", "pronunciation_hotkey": "ctrl+alt+f", "copy_chord": "ctrl+c",
+                    "keep_last_reading": True,
                     "pauses_ms": {"clause": 120, "sentence": 250, "line": 350, "item": 350, "cell": 200,
                                   "paragraph": 600, "heading": 800, "end": 0}}
     assert load(path) == (Settings(), False)
+
+
+def test_the_pronunciation_shortcut_starts_at_ctrl_alt_f_and_a_file_without_it_uses_that(tmp_path):
+    path = tmp_path / "config.json"
+    assert Settings().pronunciation_hotkey == "ctrl+alt+f"
+    write(path, {"hotkey": "ctrl+shift+space"})  # a file written before the setting existed
+    assert load(path) == (Settings(), False)
+    write(path, {"pronunciation_hotkey": "ctrl+alt+p"})
+    assert load(path) == (Settings(pronunciation_hotkey="ctrl+alt+p"), False)
+
+
+def test_the_pronunciation_shortcut_is_checked_by_the_keys_module_like_the_reading_one(tmp_path):
+    path = tmp_path / "config.json"
+    for refused in ("ctrl+c", "ctrl+banana", "f"):
+        write(path, {"pronunciation_hotkey": refused})
+        assert load_settings(path) == (Settings(), True), refused
 
 
 def test_defaults_never_overwrite_a_file_that_is_there(tmp_path):
