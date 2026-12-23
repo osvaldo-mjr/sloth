@@ -1,4 +1,5 @@
-"""The keyboard: read a shortcut, listen for it system-wide, and send the chord (Ctrl+C) that copies the selection."""
+"""The keyboard: read a shortcut (and name the key of one), listen for it system-wide, and send the chord (Ctrl+C) that
+copies the selection."""
 
 import ctypes
 import itertools
@@ -113,8 +114,22 @@ def parse_combo(combo: str) -> tuple[int, int]:
     return modifiers | MOD_NOREPEAT, key
 
 
+_NAMES = {vk: name for name, vk in _KEYS.items()}
+
+
+def key_name(vk: int) -> str | None:
+    """The name parse_combo reads for the virtual key `vk`, or None when it reads none: what a key pressed in a window
+    is written as in a shortcut."""
+    return _NAMES.get(vk)
+
+
 def _key_is_down(vk: int) -> bool:
     return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def windows_key_down() -> bool:
+    """Whether either Windows key is held now. A window is not told it is: Tk leaves it out of a key's modifiers."""
+    return _key_is_down(VK_LWIN) or _key_is_down(VK_RWIN)
 
 
 def _inputs(events: list[tuple[int, bool]]) -> ctypes.Array:

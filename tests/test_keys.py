@@ -400,3 +400,31 @@ def test_listener_refused_when_the_combination_is_taken():
     again = HotkeyListener("ctrl+alt+f9", lambda: None)  # stop gave it back
     again.start()
     again.stop()
+
+
+NAMED = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "backspace": 0x08, "insert": 0x2D, "delete": 0x2E,
+         "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "left": 0x25, "up": 0x26, "right": 0x27,
+         "down": 0x28}
+
+
+def test_every_key_parse_combo_reads_has_its_name_back_from_its_virtual_key():
+    every = {**{chr(c).lower(): c for c in range(ord("A"), ord("Z") + 1)},
+             **{chr(c): c for c in range(ord("0"), ord("9") + 1)},
+             **{f"f{n}": 0x70 + n - 1 for n in range(1, 25)}, **NAMED}
+    for name, vk in every.items():
+        assert keys.key_name(vk) == name and parse_combo(f"alt+{name}")[1] == vk
+    named = {vk for vk in range(256) if keys.key_name(vk) is not None}
+    assert named == set(every.values())
+
+
+@pytest.mark.parametrize("vk", [0x60, 0x6A, 0xBA, 0x10, 0x11, 0x12, VK_LWIN, 0x14, 0x90, 0x00])
+def test_a_virtual_key_parse_combo_does_not_read_has_no_name(vk):
+    assert keys.key_name(vk) is None  # the keypad's digits, its *, a ; key, the modifiers, Caps Lock, Num Lock
+
+
+def test_the_windows_key_is_down_when_either_of_its_two_is(monkeypatch):
+    down = set()
+    monkeypatch.setattr(keys, "_key_is_down", lambda vk: vk in down)
+    assert not keys.windows_key_down()
+    down.add(0x5C)  # the right one
+    assert keys.windows_key_down()

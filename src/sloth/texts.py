@@ -1,5 +1,6 @@
 """Every sentence the program shows a person, in Portuguese and in English: menu labels, notices, the pronunciations
-window, the download's lines and the headers of the files written for the owner.
+and the shortcuts windows (the names of keys among them), the download's lines and the headers of the files written for
+the owner.
 
 `texts.MENU_SPEED` is that sentence in the language `sloth.win.language` chooses at the moment it is read, so the rest
 of the program reads a name and never a language. Each sentence is one `Both`, whose two fields are required: a
@@ -94,6 +95,28 @@ SENTENCES: dict[str, Both] = {
                             en="I could not read the pronunciations file. It stays as it is until it is fixed."),
     "PRON_UNWRITABLE": Both(pt="Não consegui guardar no arquivo de pronúncias. Tente de novo.",
                             en="I could not write to the pronunciations file. Try again."),
+
+    # The shortcuts window (`shortcuts_window`). A key's name in a combination: the others are written alike in both.
+    "KEY_SPACE": Both(pt="Espaço", en="Space"),
+    "KEY_LEFT": Both(pt="Seta para a esquerda", en="Left arrow"),
+    "KEY_UP": Both(pt="Seta para cima", en="Up arrow"),
+    "KEY_RIGHT": Both(pt="Seta para a direita", en="Right arrow"),
+    "KEY_DOWN": Both(pt="Seta para baixo", en="Down arrow"),
+    # A key pressed that cannot be a combination (`combos.read_press`); the row keeps waiting for another.
+    "KEYS_NEEDS_MODIFIER": Both(pt="Aperte a tecla junto com Ctrl, Alt ou Shift.",
+                                en="Press the key together with Ctrl, Alt or Shift."),
+    "KEYS_SHIFT_TYPES": Both(
+        pt="Só com Shift, use uma tecla de F1 a F24: com as outras, Shift é para escrever. Junte Ctrl ou Alt.",
+        en="With Shift alone, use a key from F1 to F24: with the others, Shift is for typing. Add Ctrl or Alt."),
+    "KEYS_NOT_A_KEY": Both(
+        pt="Essa tecla não entra num atalho. Servem as letras, os números, F1 a F24, Espaço, Enter, Tab, Backspace, "
+           "Insert, Delete, Home, End, Page Up, Page Down e as setas.",
+        en="That key cannot be in a shortcut. These can: letters, digits, F1 to F24, Space, Enter, Tab, Backspace, "
+           "Insert, Delete, Home, End, Page Up, Page Down and the arrows."),
+    "KEYS_WINDOWS_KEY": Both(pt="A tecla do Windows não entra nos atalhos do Sloth.",
+                             en="The Windows key cannot be in Sloth's shortcuts."),
+    "KEYS_COPY_CHORD": Both(pt="{shortcut} é o que o Sloth aperta para copiar a seleção, então não pode ser um atalho.",
+                            en="{shortcut} is what Sloth presses to copy the selection, so it cannot be a shortcut."),
 
     # Downloading the voice's files (`python -m sloth.models`, run by the installer)
     "MODELS_IN_PLACE": Both(pt="Os arquivos do modelo já estão no lugar.", en="The model files are already in place."),
