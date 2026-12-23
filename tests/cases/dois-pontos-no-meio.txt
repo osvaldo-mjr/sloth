@@ -7,7 +7,7 @@ Resumo: o servidor caiu às 15:30 na pasta C:\Users\ana. Recomendo isto: reinici
 - reiniciar o serviço
 == spoken
 Resumo: >> sentence
-o servidor caiu às 15:30 na pasta C:\Users\ana. >> sentence
+o servidor caiu às 15 horas e 30 minutos na pasta C:\Users\ana. >> sentence
 Recomendo isto: >> sentence
 reiniciar com calma. >> sentence
 Para resolver, faça o seguinte: >> item

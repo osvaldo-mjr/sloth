@@ -1,6 +1,6 @@
 """Cleans one piece of text: takes out what a listener should not hear, rewrites the few written forms the voice would
-misread (an amount of money, a size after a number, a number's separators, a time like 15h30) as a person says them,
-and leaves the rest as it was written.
+misread (an amount of money, a size after a number, a number's separators, a time like 15h30 or 15:30) as a person
+says them, and leaves the rest as it was written.
 
 `clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
 """
@@ -293,7 +293,7 @@ def _sizes_to_words(text: str) -> str:
 # more often than a Portuguese decimal does. It runs after the money rule, which reads its own separators, and after
 # the size rule, which decides a unit's plural from the number as written (`2.1 GB` is not "2 ponto 1 gigabaite").
 # Atomic, so a number that turns out to be glued to a word (`10,000abc`, `3.12.txt`) is left whole, not retried shorter.
-_NUMBER = re.compile(rf"{_NUMBER_START}(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")
+_NUMBER = re.compile(rf"{_NUMBER_START}(?<!:)(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")  # `15:30.5` is no time, no decimal
 
 
 def _is_address(parts: list[str]) -> bool:
@@ -337,19 +337,54 @@ _TIME = re.compile(rf"{_NUMBER_START}(\d{{1,2}})h(?:([0-5]\d)(?:min)?)?(?!\w)")
 _FEMININE_HOURS = {0: "zero hora", 1: "uma hora", 2: "duas horas", 21: "vinte e uma horas", 22: "vinte e duas horas"}
 
 
+def _time_said(hour: int, minutes: int = 0, seconds: int = 0) -> str:
+    """The one wording of a time, whichever way it was written: "15 horas e 30 minutos", and with seconds "15 horas,
+    30 minutos e 45 segundos", as a person lists three things."""
+    said = [_FEMININE_HOURS.get(hour, f"{hour} horas")]
+    if minutes:
+        said.append(f"{minutes} {'minuto' if minutes == 1 else 'minutos'}")
+    if seconds:
+        said.append(f"{seconds} {'segundo' if seconds == 1 else 'segundos'}")
+    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} e {said[-1]}"
+
+
 def _time_in_words(match: re.Match) -> str:
     hour = int(match.group(1))
     if hour > 23:
         return match.group()
-    said = _FEMININE_HOURS.get(hour, f"{hour} horas")
-    minutes = int(match.group(2) or 0)
-    if minutes:
-        said += f" e {minutes} {'minuto' if minutes == 1 else 'minutos'}"
-    return said
+    return _time_said(hour, int(match.group(2) or 0))
 
 
 def _times_to_words(text: str) -> str:
     return _TIME.sub(_time_in_words, text)
+
+
+# A time written with a colon: `15:30` is not "quinze, trinta". Two digits of minutes and of seconds, so a ratio
+# (`16:9`, `2:1`) is left as written, and nothing glued on either side (`a15:30`, `15:300`, `1:2:3:4`). `AM` or `PM`
+# after it, in any capitalisation, with or without dots, turns it into the 24-hour clock and is not said.
+_CLOCK = (r"(?P<hour>\d{1,2}):(?P<minute>[0-5]\d)(?::(?P<second>[0-5]\d))?"
+          r"(?: ?(?P<meridiem>[aApP](?P<dot>\.?)[mM](?P=dot)))?")
+_CLOCK_TIME = re.compile(rf"(?<![\w:.,]){_CLOCK}(?![\w:]|[.,]\d)")
+
+
+def _clock_said(match: re.Match) -> str | None:
+    """What a `_CLOCK` match says, or None when it is no time of day (`24:00`, `13:30 PM`)."""
+    hour = int(match["hour"])
+    if match["meridiem"]:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if match["meridiem"][0] in "pP" else 0)
+    if hour > 23:
+        return None
+    said = _time_said(hour, int(match["minute"]), int(match["second"] or 0))
+    rest = match.string[match.end():match.end() + 2]
+    if match["dot"] and (not rest or rest[0] == " " and (rest[1:].isupper() or rest[1:].isdigit())):
+        said += "."  # the last dot of `p.m.` also ended the sentence
+    return said
+
+
+def _clock_times_to_words(text: str) -> str:
+    return _CLOCK_TIME.sub(lambda m: _clock_said(m) or m.group(), text)
 
 
 def _nothing_to_say(text: str) -> str:
@@ -367,6 +402,7 @@ _STEPS = (
     _drop_symbol_runs,
     _collapse_whitespace,
     _amounts_to_words,
+    _clock_times_to_words,
     _sizes_to_words,
     _numbers_as_said,
     _times_to_words,

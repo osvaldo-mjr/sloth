@@ -108,7 +108,7 @@ def test_a_colon_followed_by_a_space_and_more_text_ends_a_piece(text, expected):
     assert out[0].pause is P.SENTENCE
 
 
-@pytest.mark.parametrize("text", ["Às 15:30 eu saio", "Abra ftp:x agora", r"Pasta C:\pasta aqui", "valor a:b ok"])
+@pytest.mark.parametrize("text", ["A tela 16:9 é larga", "Abra ftp:x agora", r"Pasta C:\pasta aqui", "valor a:b ok"])
 def test_a_colon_with_no_space_after_it_is_not_a_break(text):
     assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, text)], {})] == [text]
 

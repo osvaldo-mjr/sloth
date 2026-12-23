@@ -95,6 +95,37 @@ def test_what_only_looks_like_a_time_is_left_alone(text):
 
 
 @pytest.mark.parametrize("written, spoken", [
+    # the owner's report: "quinze, trinta"
+    ("15:30", "15 horas e 30 minutos"), ("9:05", "9 horas e 5 minutos"), ("8:00", "8 horas"), ("09:01", "9 horas e 1 minuto"),
+    ("1:15", "uma hora e 15 minutos"), ("2:00", "duas horas"), ("21:30", "vinte e uma horas e 30 minutos"),
+    ("0:30", "zero hora e 30 minutos"), ("00:00", "zero hora"), ("23:59", "23 horas e 59 minutos"),
+    ("15:30:45", "15 horas, 30 minutos e 45 segundos"), ("15:00:01", "15 horas e 1 segundo"),
+    ("15:30:00", "15 horas e 30 minutos"), ("01:01:01", "uma hora, 1 minuto e 1 segundo"),
+    ("3:30 PM", "15 horas e 30 minutos"), ("3:30PM", "15 horas e 30 minutos"), ("3:30 pm", "15 horas e 30 minutos"),
+    ("3:30 p.m. e depois", "15 horas e 30 minutos e depois"), ("3:30 P.M.", "15 horas e 30 minutos."),
+    ("às 3:30 p.m. Depois", "às 15 horas e 30 minutos. Depois"), ("3:30 pm.", "15 horas e 30 minutos."),
+    ("12:15 am", "zero hora e 15 minutos"), ("12:00 AM", "zero hora"), ("12:30 PM", "12 horas e 30 minutos"),
+    ("9:00 Am", "9 horas"), ("11:59:59 PM", "23 horas, 59 minutos e 59 segundos"),
+    ("às 15:30, na sala", "às 15 horas e 30 minutos, na sala"), ("9:00-18:00", "9 horas-18 horas"),
+    ("15:30.", "15 horas e 30 minutos."), ("(15:30)", "(15 horas e 30 minutos)"), ("9:00 amanhã", "9 horas amanhã"),
+])
+def test_a_time_written_with_a_colon_is_said_in_hours_and_minutes(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("text", [
+    "16:9", "2:1", "3:2", "Nota: 10", "a15:30", "15:300", "1:2:3:4", "10:20:30:40", "24:00", "25:10", "10:60",
+    "15:3", "15:30abc", "15:30h", "13:30 PM", "0:30 AM", "15:30.5", "1,15:30", "x:15:30",
+])
+def test_what_only_looks_like_a_time_with_a_colon_is_left_alone(text):
+    assert clean(text) == text
+
+
+def test_a_time_written_with_an_h_is_untouched_by_the_colon_rule():
+    assert clean("das 15h30 às 16:00") == "das 15 horas e 30 minutos às 16 horas"
+
+
+@pytest.mark.parametrize("written, spoken", [
     # the owner's report: "dólar nove vírgula zero zero zero"
     ("$9,000", "9000 dólares"), ("$9.000", "9000 dólares"), ("$1,234,567", "1234567 dólares"),
     ("$1.234.567", "1234567 dólares"), ("$1", "1 dólar"), ("$ 5", "5 dólares"), ("$0", "0 dólares"),
@@ -229,7 +260,7 @@ def test_a_line_of_100000_characters_of_money_is_cleaned_in_under_a_second(unit)
 
 
 @pytest.mark.parametrize("unit", ["10,000 ", "123,", "1.000.000 ", "1,", "1.5 ", "0.125 ", "1.", "192.168.0.1 ",
-                                  "1.5x"])
+                                  "1.5x", "15:30 ", "15:30:45 PM ", "1:", "1:2", "12:00 p.m. "])
 def test_a_line_of_100000_characters_of_numbers_is_cleaned_in_under_a_second(unit):
     line = (unit * (100_000 // len(unit) + 1))[:100_000]
     began = time.perf_counter()
