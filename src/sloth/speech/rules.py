@@ -1,6 +1,6 @@
 """Cleans one piece of text: takes out what a listener should not hear, rewrites the few written forms the voice would
-misread (an amount of money, a size after a number, a number's separators, a time like 15h30 or 15:30) as a person
-says them, and leaves the rest as it was written.
+misread (an amount of money, a date, a time like 15h30 or 15:30, a size after a number, a number's separators) as a
+person says them, and leaves the rest as it was written.
 
 `clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
 """
@@ -387,6 +387,50 @@ def _clock_times_to_words(text: str) -> str:
     return _CLOCK_TIME.sub(lambda m: _clock_said(m) or m.group(), text)
 
 
+# -- a date -----------------------------------------------------------------------------------------------------------
+# `05/01/2027` is not "zero cinco zero um dois mil e vinte e sete": day, month by its name, year. Day and month first in
+# the Brazilian order, or the American one when only it is a real date (`12/25/2026`), or year first the ISO way, with
+# `/`, `-` or `.`, the same one twice, and always a four-digit year. A time after it is said after "às". Nothing may be
+# glued on either side, so a file name (`2026-12-23-design.md`) and a day and month alone (`24/7`) are left as written.
+# It runs before the colon-time rule, which would take its time from it, and before the number rule, which would read
+# `05.01.2027` as a version.
+_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+           "novembro", "dezembro")
+_DATE = re.compile(
+    r"(?<![\w./:,-])(?P<date>"
+    r"(?P<one>\d{1,2})(?P<sep>[/.-])(?P<two>\d{1,2})(?P=sep)(?P<year>[1-9]\d{3})"
+    r"|(?P<iso_year>[1-9]\d{3})(?P<iso_sep>[/.-])(?P<iso_month>\d{1,2})(?P=iso_sep)(?P<iso_day>\d{1,2}))"
+    rf"(?:[ T]{_CLOCK})?(?![\w/-]|[.,:]\d)")
+
+
+def _is_real_date(day: int, month: int, year: int) -> bool:
+    if not 1 <= month <= 12:
+        return False
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    return 1 <= day <= (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]
+
+
+def _date_in_words(match: re.Match) -> str:
+    if match["year"]:
+        year, one, two = int(match["year"]), int(match["one"]), int(match["two"])
+        day, month = (one, two) if _is_real_date(one, two, year) else (two, one)
+    else:
+        year, month, day = int(match["iso_year"]), int(match["iso_month"]), int(match["iso_day"])
+    if not _is_real_date(day, month, year):
+        return match.group()
+    said = f"{'1º' if day == 1 else day} de {_MONTHS[month - 1]} de {year}"  # the voice reads `1º` as "primeiro"
+    if match["hour"] is None:
+        return said
+    clock = _clock_said(match)
+    if clock is None:  # `2026-12-23 25:00`: the date is said and the rest left as it was written
+        return said + match.string[match.end("date"):match.end()]
+    return f"{said} {'à' if clock.startswith(('zero hora', 'uma hora')) else 'às'} {clock}"
+
+
+def _dates_to_words(text: str) -> str:
+    return _DATE.sub(_date_in_words, text)
+
+
 def _nothing_to_say(text: str) -> str:
     return text if any(c.isalnum() for c in text) else ""
 
@@ -402,6 +446,7 @@ _STEPS = (
     _drop_symbol_runs,
     _collapse_whitespace,
     _amounts_to_words,
+    _dates_to_words,
     _clock_times_to_words,
     _sizes_to_words,
     _numbers_as_said,

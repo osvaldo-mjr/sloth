@@ -96,7 +96,7 @@ def test_prepare_prefers_html_and_falls_back_to_text():
 
 @pytest.mark.parametrize("text, expected", [
     ("Resumo: o erro vem da função load_settings.", ["Resumo:", "o erro vem da função load_settings."]),
-    ("Atenção: o prazo é 05/01/2027!", ["Atenção:", "o prazo é 05/01/2027!"]),
+    ("Atenção: o prazo é 05/01/2027!", ["Atenção:", "o prazo é 5 de janeiro de 2027!"]),
     ('Título: "Prazo renegociado"', ["Título:", '"Prazo renegociado"']),
     ("Recomendo a b: com o emprego, a história vira prova.", ["Recomendo a b:", "com o emprego, a história vira prova."]),
     ("Duas: uma. Três: quatro", ["Duas:", "uma.", "Três:", "quatro"]),

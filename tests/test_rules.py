@@ -121,6 +121,51 @@ def test_what_only_looks_like_a_time_with_a_colon_is_left_alone(text):
     assert clean(text) == text
 
 
+@pytest.mark.parametrize("written, spoken", [
+    # the owner's report: "zero cinco zero um dois mil e vinte e sete" and "... menos doze menos vinte e três"
+    ("05/01/2027", "5 de janeiro de 2027"), ("5/1/2027", "5 de janeiro de 2027"), ("05-01-2027", "5 de janeiro de 2027"),
+    ("05.01.2027", "5 de janeiro de 2027"), ("01/01/2027", "1º de janeiro de 2027"), ("31/12/1999", "31 de dezembro de 1999"),
+    ("29/02/2028", "29 de fevereiro de 2028"), ("30/06/2026", "30 de junho de 2026"),
+    ("12/25/2026", "25 de dezembro de 2026"),  # the Brazilian order is impossible, the American one is not
+    ("2026-12-23", "23 de dezembro de 2026"), ("2026/12/23", "23 de dezembro de 2026"), ("2026-1-5", "5 de janeiro de 2026"),
+    ("2026-12-23 15:30", "23 de dezembro de 2026 às 15 horas e 30 minutos"),
+    ("2026-12-23T15:30:00", "23 de dezembro de 2026 às 15 horas e 30 minutos"),
+    ("2026-12-23T15:30:45", "23 de dezembro de 2026 às 15 horas, 30 minutos e 45 segundos"),
+    ("05/01/2027 15:30", "5 de janeiro de 2027 às 15 horas e 30 minutos"),
+    ("2026-12-23 3:30 PM", "23 de dezembro de 2026 às 15 horas e 30 minutos"),
+    ("2027-01-01 01:00", "1º de janeiro de 2027 à uma hora"), ("2027-01-01 00:30", "1º de janeiro de 2027 à zero hora e 30 minutos"),
+    ("2026-12-23 às 15:30", "23 de dezembro de 2026 às 15 horas e 30 minutos"),
+    ("2026-12-23 25:00", "23 de dezembro de 2026 25:00"),  # no time of day, so only the date is said
+    ("o prazo é 05/01/2027!", "o prazo é 5 de janeiro de 2027!"), ("em 05/01/2027. Depois", "em 5 de janeiro de 2027. Depois"),
+    ("de 05/01/2027 a 10/01/2027", "de 5 de janeiro de 2027 a 10 de janeiro de 2027"), ("(2026-12-23)", "(23 de dezembro de 2026)"),
+])
+def test_a_date_is_said_with_its_month_by_name(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("text", [
+    "05/01", "24/7", "50/50", "1/2", "05/01/27", "05.01.27", "2026-12-23-sloth-design.md", "v2026-12-23", "99/99/2027",
+    "29/02/2027", "31/04/2027", "00/01/2027", "05/00/2027", "13/13/2027", "05/01-2027", "2026-13-01", "2026-12-32",
+    "05/01/20270", "105/01/2027", "05/01/2027/03", "a/05/01/2027", "2026-12-23T15:30:00Z", "05/01/0999", "2026-12-23abc",
+])
+def test_what_only_looks_like_a_date_is_left_alone(text):
+    assert clean(text) == text
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("05.01.2027", "5 de janeiro de 2027"),  # a date with dots is no version and no thousands
+    ("$9,000.50", "9000 dólares e 50 centavos"), ("R$ 1.234,56", "1234 reais e 56 centavos"),
+    ("$2.5M", "2,5 milhões de dólares"),  # money keeps its own reading
+    ("2.5 GB", "2 ponto 5 gigabaites"),  # a size with a decimal
+    ("15h30", "15 horas e 30 minutos"),  # untouched by the colon rule
+    ("Em 05.01.2027 às 9:30 PM, 2.5 GB custam $9,000.50 para 10,000 pessoas, das 15h30 às 16:00.",
+     "Em 5 de janeiro de 2027 às vinte e uma horas e 30 minutos, 2 ponto 5 gigabaites custam 9000 dólares e 50 centavos "
+     "para 10000 pessoas, das 15 horas e 30 minutos às 16 horas."),
+])
+def test_the_rules_for_numbers_dates_and_times_do_not_undo_each_other(written, spoken):
+    assert clean(written) == spoken
+
+
 def test_a_time_written_with_an_h_is_untouched_by_the_colon_rule():
     assert clean("das 15h30 às 16:00") == "das 15 horas e 30 minutos às 16 horas"
 
@@ -260,7 +305,8 @@ def test_a_line_of_100000_characters_of_money_is_cleaned_in_under_a_second(unit)
 
 
 @pytest.mark.parametrize("unit", ["10,000 ", "123,", "1.000.000 ", "1,", "1.5 ", "0.125 ", "1.", "192.168.0.1 ",
-                                  "1.5x", "15:30 ", "15:30:45 PM ", "1:", "1:2", "12:00 p.m. "])
+                                  "1.5x", "15:30 ", "15:30:45 PM ", "1:", "1:2", "12:00 p.m. ", "05/01/2027 ",
+                                  "2026-12-23T15:30:00 ", "1/1/1", "1/", "1-", "2026-12-23-", "05.01.2027 "])
 def test_a_line_of_100000_characters_of_numbers_is_cleaned_in_under_a_second(unit):
     line = (unit * (100_000 // len(unit) + 1))[:100_000]
     began = time.perf_counter()
