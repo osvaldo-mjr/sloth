@@ -172,9 +172,11 @@ arguments; everything else about them (what is an aside, four words or more) is 
 - **Known and left.** A long English quotation inside a Portuguese sentence can outweigh the sentence around it and
   take the block to the English voice (`Ele disse "the build is done and it is on the server" e saiu`). English forms
   not covered: `10.000`, `15h30`, `1.2k`, `100ms`, `24/7`, `1/2`, `#1`, `C#`, `~5`, `the 1990s`, `$0.125`.
-- **Found beside it, not changed.** `tests/test_engine_gpu.py::test_a_segment_with_nothing_to_pronounce_raises_nothing_to_say`
-  has failed since the lead-in was added on 2026-12-22: with a comma in front, the phonemizer always has something to
-  say, so `-` gives 0.2 s of sound and no `NothingToSay`. The cleaning drops such a segment before the engine sees it.
+- **Found beside it, and fixed the same day at the owner's word.** `tests/test_engine_gpu.py::test_a_segment_with_nothing_to_pronounce_raises_nothing_to_say`
+  had failed since the lead-in was added on 2026-12-22: with a comma in front, the library always found something to
+  say, so `-` gave 0.2 s of sound and no `NothingToSay`. The engine now phonemizes the segment itself, refuses one
+  whose phonemes hold no sound, and hands the library the phonemes. The sound is the same: two sentences differed
+  from the old path by 6e-08 at most, which is what two runs of the old path differ by.
 
 ## Left to the builder
 

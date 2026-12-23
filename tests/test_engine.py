@@ -47,20 +47,38 @@ class FakeOnnxRuntime(types.ModuleType):
         self.calls.append(f"set_default_logger_severity({level})")
 
 
+class FakeTokenizer:
+    """Phonemizes as the real one does where it matters here: punctuation stays, and a segment with nothing to
+    pronounce gives nothing. Anything else comes back between slashes, so a test can tell phonemes from text."""
+
+    def phonemize(self, text, lang):
+        FakeKokoro.phonemized.append((text, lang))
+        if FakeKokoro.phonemes is not None:
+            return FakeKokoro.phonemes
+        return f"/{text}/"
+
+
 class FakeKokoro:
     created: list[object] = []
+    phonemized: list[tuple] = []  # what the phonemizer was given: (text, language)
+    phonemes: str | None = None  # what the phonemizer answers, when a test decides it
     texts: list[str] = []
     calls: list[tuple] = []
+    as_phonemes: list[bool] = []
     fail_with: Exception | None = None
+
+    def __init__(self) -> None:
+        self.tokenizer = FakeTokenizer()
 
     @classmethod
     def from_session(cls, session, voices_path):
         cls.created.append(session)
         return cls()
 
-    def create(self, text, voice, speed, lang):
+    def create(self, text, voice, speed, lang, is_phonemes=False):
         FakeKokoro.texts.append(text)
         FakeKokoro.calls.append((text, voice, speed, lang))
+        FakeKokoro.as_phonemes.append(is_phonemes)
         if FakeKokoro.fail_with is not None:
             raise FakeKokoro.fail_with
         return [0.0] * 10, 24000
@@ -73,6 +91,7 @@ def fakes(monkeypatch, tmp_path):
         kokoro = types.ModuleType("kokoro_onnx")
         kokoro.Kokoro = FakeKokoro
         FakeKokoro.created, FakeKokoro.texts, FakeKokoro.calls, FakeKokoro.fail_with = [], [], [], None
+        FakeKokoro.phonemized, FakeKokoro.phonemes, FakeKokoro.as_phonemes = [], None, []
         monkeypatch.setitem(sys.modules, "onnxruntime", runtime)
         monkeypatch.setitem(sys.modules, "kokoro_onnx", kokoro)
         model, voices = tmp_path / "m.onnx", tmp_path / "v.bin"
@@ -114,11 +133,29 @@ def test_a_segment_with_nothing_to_phonemize_raises_nothing_to_say_without_its_t
     assert "segredo" not in str(caught.value) and caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
-def test_the_library_is_given_the_segment_after_a_comma_so_its_first_sound_is_not_clipped(fakes):
+def test_the_segment_is_phonemized_after_a_comma_so_its_first_sound_is_not_clipped(fakes):
     runtime, engine = fakes(["CUDAExecutionProvider"])
     engine.speak("criar o arquivo", 1.3, "pf_dora", "pt-br")
     engine.speak("create the file", 1.3, "af_heart", "en-us")
-    assert FakeKokoro.texts == [", criar o arquivo", ", create the file"]
+    assert FakeKokoro.phonemized == [(", criar o arquivo", "pt-br"), (", create the file", "en-us")]
+
+
+def test_the_library_is_given_the_phonemes_and_told_they_are_phonemes(fakes):
+    runtime, engine = fakes(["CUDAExecutionProvider"])
+    engine.speak("criar o arquivo", 1.3, "pf_dora", "pt-br")
+    assert FakeKokoro.texts == ["/, criar o arquivo/"] and FakeKokoro.as_phonemes == [True]
+    assert len(FakeKokoro.phonemized) == 1  # the segment is phonemized once, here and not again by the library
+
+
+@pytest.mark.parametrize("phonemes", [",", ", …", ", ()", ""])
+def test_a_segment_whose_phonemes_are_only_punctuation_raises_nothing_to_say_without_its_text(fakes, phonemes):
+    # The lead-in's comma is always there, so the library never finds "no phonemes" by itself: on 2026-12-23 the real
+    # phonemizer gave "," for ", -" and ", …" for ", …", and the voice made 0.2 s of sound out of each.
+    runtime, engine = fakes(["CUDAExecutionProvider"])
+    FakeKokoro.phonemes = phonemes
+    with pytest.raises(NothingToSay, match="7 characters") as caught:
+        engine.speak("segredo", 1.3, "pf_dora", "pt-br")
+    assert "segredo" not in str(caught.value) and FakeKokoro.texts == []
 
 
 def test_each_call_is_spoken_with_the_voice_and_the_phonemizer_language_it_was_given(fakes):
@@ -151,7 +188,7 @@ def test_a_blank_segment_raises_nothing_to_say_without_calling_the_library(fakes
     runtime, engine = fakes(["CUDAExecutionProvider"])
     with pytest.raises(NothingToSay):
         engine.speak(text, 1.3, "pf_dora", "pt-br")
-    assert FakeKokoro.texts == []
+    assert FakeKokoro.texts == [] and FakeKokoro.phonemized == []
 
 
 def test_the_length_reported_for_a_segment_does_not_count_the_lead_in(fakes):

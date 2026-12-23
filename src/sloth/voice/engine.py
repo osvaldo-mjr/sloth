@@ -117,8 +117,15 @@ class KokoroEngine:
         if not text.strip():
             raise NothingToSay("a segment of no visible characters has nothing to say")
         self.load()
+        # The segment is phonemized here and not by the library, which is then handed the phonemes: with the lead-in's
+        # comma in front, the library always finds something and never says "nothing to synthesize" by itself. On
+        # 2026-12-23 it made 0.2 s of sound out of ", -", whose phonemes are "," alone. A sound is a letter of the
+        # phonetic alphabet; punctuation is not one.
+        phonemes = self._kokoro.tokenizer.phonemize(LEAD_IN + text, language)
+        if not any(character.isalpha() for character in phonemes):
+            raise NothingToSay(f"a segment of {len(text)} characters produced no phonemes")
         try:
-            samples, _rate = self._kokoro.create(LEAD_IN + text, voice=voice, speed=speed, lang=language)
+            samples, _rate = self._kokoro.create(phonemes, voice=voice, speed=speed, lang=language, is_phonemes=True)
         except ValueError as error:
             if str(error).startswith("Nothing to synthesize"):
                 # kokoro-onnx quotes the segment in its message; the text read never travels further than here.
