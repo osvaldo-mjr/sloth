@@ -220,9 +220,9 @@ def start_listener(listener, notify: Callable[[str], None], hotkey: str) -> None
 
 
 def run(tray, start: Callable[[], Callable[[], None]]) -> int:
-    """Sets the program up with `start`, which returns what stops it, and runs the tray until Sair.
+    """Sets the program up with `start`, which returns what stops it, and runs the tray until Quit.
 
-    A start that fails is logged and said, and the tray still runs, offering only Sair: under pythonw there is no
+    A start that fails is logged and said, and the tray still runs, offering only Quit: under pythonw there is no
     window to die in, so a program that ended here would end in silence.
     """
     from sloth.tray import MenuEntry

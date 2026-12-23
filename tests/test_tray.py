@@ -15,12 +15,22 @@ def build(settings=None, voices=("pf_dora", "pm_alex"), startup_on=False, calls=
     return entries, calls
 
 
-def test_menu_has_the_labels_of_the_brief_in_order():
+def test_menu_has_the_labels_of_the_brief_in_order(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     entries, _ = build()
     assert [e.label for e in entries] == ["Velocidade", "Voz", "Abrir as pronúncias", "Ver a última leitura", "Abrir com o Windows", "Sair"]
 
 
-def test_speeds_run_from_1_0_to_2_0_with_a_comma_and_the_current_one_checked():
+def test_menu_is_in_english_when_the_language_is_english(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "en")
+    entries, _ = build(voices=())
+    assert [e.label for e in entries] == ["Speed", "Voice", "Open pronunciations", "See the last reading", "Start with Windows", "Quit"]
+    assert [c.label for c in entries[0].children][:2] == ["1.0", "1.1"]
+    assert [c.label for c in entries[1].children] == ["No voices available"]
+
+
+def test_speeds_run_from_1_0_to_2_0_with_a_comma_and_the_current_one_checked(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     entries, calls = build(Settings(speed=1.3))
     speeds = entries[0].children
     assert [c.label for c in speeds] == ["1,0", "1,1", "1,2", "1,3", "1,4", "1,5", "1,6", "1,7", "1,8", "1,9", "2,0"]
@@ -56,12 +66,22 @@ def test_startup_mark_follows_the_registry_and_each_entry_calls_its_action():
     assert calls == ["pron", "last", "startup", "quit"]
 
 
-def test_pronunciation_file_is_created_with_an_explanation_and_opened(tmp_path):
+def test_pronunciation_file_is_created_with_an_explanation_and_opened(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     path = tmp_path / "sub" / "pronuncias.txt"
     opened, notices = [], []
     open_pronunciations(path, notices.append, opened.append)
     assert opened == [str(path)] and notices == []
     assert path.read_text(encoding="utf-8") == texts.PRONUNCIATIONS_HEADER and "escrito = falado" in texts.PRONUNCIATIONS_HEADER
+
+
+def test_pronunciation_file_is_explained_in_english_when_the_language_is_english(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "en")
+    path = tmp_path / "pronuncias.txt"
+    open_pronunciations(path, lambda m: None, lambda p: None)
+    content = path.read_text(encoding="utf-8")
+    assert "written = spoken" in content and "# RAM = ram" in content
+    assert all(line.startswith("#") for line in content.splitlines())
 
 
 def test_an_existing_pronunciation_file_is_not_overwritten(tmp_path):

@@ -51,6 +51,7 @@ def test_missing_lists_absent_and_wrong_size_only(tmp_path, monkeypatch):
 
 
 def test_good_download_is_renamed_into_place(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     make(monkeypatch, {"a.bin": b"x" * 100})
     lines = []
     models.fetch(tmp_path, report=lines.append, opener=lambda url, timeout: FakeResponse(b"x" * 100))
@@ -101,7 +102,19 @@ def test_the_voice_files_are_found_by_their_kind():
     assert model == Path("C:/m/kokoro-v1.0.onnx") and voices == Path("C:/m/voices-v1.0.bin")
 
 
+def test_the_download_speaks_english_when_the_language_is_english(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "en")
+    make(monkeypatch, {"a.bin": b"x" * 100})
+    lines = []
+    models.fetch(tmp_path, report=lines.append, opener=lambda url, timeout: FakeResponse(b"x" * 100))
+    assert lines == ["Downloading a.bin (0 MB)...", "Checked."]
+    with pytest.raises(ChecksumMismatch) as err:
+        models.fetch(tmp_path / "other", report=lambda s: None, opener=lambda url, timeout: FakeResponse(b"y" * 100))
+    assert str(err.value) == "The file a.bin did not arrive as expected and was discarded."
+
+
 def test_nothing_missing_downloads_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     make(monkeypatch, {"a.bin": b"x"})
     (tmp_path / "a.bin").write_bytes(b"x")
     lines = []

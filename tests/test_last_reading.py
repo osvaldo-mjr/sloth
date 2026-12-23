@@ -1,5 +1,6 @@
 """The last-reading file: it parses back as a case file with the segments that were read."""
 
+import pytest
 from casefile import load_case, parse_spoken_line
 
 from sloth.capture import Captured
@@ -22,6 +23,16 @@ def test_written_file_is_a_loadable_case_with_the_text(tmp_path):
     write_last_reading(path, Captured(html=None, text="Olá\nmundo"), SEGMENTS)
     case = load_case(path)
     assert case.text == "Olá\nmundo" and case.html is None and case.spoken == SEGMENTS
+
+
+@pytest.mark.parametrize("language, words", [("pt", "última leitura"), ("en", "last reading")])
+def test_the_header_is_in_the_chosen_language_and_still_a_comment(tmp_path, monkeypatch, language, words):
+    monkeypatch.setenv("SLOTH_LANG", language)
+    path = tmp_path / "x.txt"
+    write_last_reading(path, Captured(html=None, text="um"), SEGMENTS[:1])
+    first = path.read_text(encoding="utf-8").split("\n")[0]
+    assert first.startswith("# Sloth: ") and words in first
+    assert load_case(path).text == "um"
 
 
 def test_html_is_decoded_with_errors_replaced(tmp_path):

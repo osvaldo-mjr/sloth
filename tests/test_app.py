@@ -161,9 +161,10 @@ class FakeListener:
             raise self.error
 
 
-def test_a_shortcut_taken_by_another_program_says_where_to_change_it():
+def test_a_shortcut_taken_by_another_program_says_where_to_change_it(monkeypatch):
     from sloth.win.keys import HotkeyTaken
 
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     notices = []
     start_listener(FakeListener(HotkeyTaken(1409, "taken")), notices.append, "ctrl+alt+f9")
     (notice,) = notices
@@ -291,7 +292,9 @@ def test_a_notice_that_cannot_be_shown_does_not_stop_the_table(tmp_path):
     assert table() == builtin_pronunciations()
 
 
-def test_each_reader_error_becomes_its_tray_message():
+def test_each_reader_error_becomes_its_tray_message(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
+
     class PortAudioError(Exception):
         __module__ = "sounddevice"
 
@@ -303,6 +306,19 @@ def test_each_reader_error_becomes_its_tray_message():
     assert describe_error(PortAudioError("x")) == texts.NO_SOUND
     assert describe_error(InvalidArgument("cuda")) == "Não consegui usar a placa de vídeo"
     assert describe_error(ValueError("x")) == texts.READING_FAILED
+
+
+def test_notices_are_in_english_when_the_language_is_english(monkeypatch):
+    from sloth.win.keys import HotkeyTaken
+
+    monkeypatch.setenv("SLOTH_LANG", "en")
+    notices = []
+    start_listener(FakeListener(HotkeyTaken(1409, "taken")), notices.append, "ctrl+alt+f9")
+    (notice,) = notices
+    assert notice.startswith("The shortcut ctrl+alt+f9 is already used by another program.")
+    assert r"%APPDATA%\Sloth\config.json" in notice
+    assert describe_error(GpuUnavailable("x")) == "I could not use the graphics card"
+    assert describe_error(ValueError("x")) == "I could not read this text"
 
 
 def test_failures_are_logged_without_the_text_they_were_reading(caplog):
@@ -322,7 +338,8 @@ def test_failures_are_logged_without_the_text_they_were_reading(caplog):
     assert rig.notices == [texts.READING_FAILED, texts.READING_FAILED]
 
 
-def test_the_error_handler_notifies_and_never_raises():
+def test_the_error_handler_notifies_and_never_raises(monkeypatch):
+    monkeypatch.setenv("SLOTH_LANG", "pt")
     rig = Rig()
     rig.app.on_error(GpuUnavailable("x"))
     assert rig.notices == ["Não consegui usar a placa de vídeo"]

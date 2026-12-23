@@ -25,7 +25,7 @@ class MenuEntry:
 
 
 def speed_label(speed: float) -> str:
-    return f"{speed:.1f}".replace(".", ",")
+    return f"{speed:.1f}".replace(".", texts.DECIMAL_MARK)
 
 
 def menu_entries(
