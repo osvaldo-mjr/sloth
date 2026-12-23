@@ -61,7 +61,8 @@ def test_symbols_inside_words_and_maths_stay():
 
 @pytest.mark.parametrize("written, spoken", [
     ("2 GB", "2 gigabaites"), ("16GB", "16 gigabaites"), ("1 GB", "1 gigabaite"), ("1,5 GB", "1,5 gigabaites"),
-    ("1.7 GB", "1.7 gigabaites"), ("1,0 GB", "1,0 gigabaites"), ("512 KB", "512 quilobaites"),
+    ("1.7 GB", "1 ponto 7 gigabaites"), ("2.5 GB", "2 ponto 5 gigabaites"), ("2.1 GB", "2 ponto 1 gigabaites"),
+    ("2.5GB", "2 ponto 5 gigabaites"), ("1,0 GB", "1,0 gigabaites"), ("512 KB", "512 quilobaites"),
     ("64 kB", "64 quilobaites"), ("1 MB", "1 megabaite"), ("300 MB", "300 megabaites"), ("2 TB", "2 terabaites"),
     ("1.000 GB", "1000 gigabaites"), ("10,000 MB", "10000 megabaites"), ("2\u00a0GB", "2 gigabaites"), ("**2 GB**", "2 gigabaites"),
     ("cerca de 2 GB livres.", "cerca de 2 gigabaites livres."), ("6 GB, 8 GB e 12GB", "6 gigabaites, 8 gigabaites e 12 gigabaites"),
@@ -152,9 +153,20 @@ def test_each_amount_in_a_range_or_a_list_is_said_on_its_own(written, spoken):
     assert clean(written) == spoken
 
 
+@pytest.mark.parametrize("written, spoken", [
+    # the number rules run after the money rule and never undo what it said
+    ("$9,000.50", "9000 dólares e 50 centavos"), ("R$ 1.234,56", "1234 reais e 56 centavos"),
+    ("$2.5M", "2,5 milhões de dólares"), ("$1.5k", "1,5 mil dólares"), ("$1,500M", "1500 milhões de dólares"),
+    ("$1.01 e 1.01", "1 dólar e 1 centavo e 1 ponto 01"),
+    ("$0.125", "$0 ponto 1 2 5"),  # no amount the money rule reads, so the decimal rule does
+])
+def test_an_amount_of_money_keeps_its_reading_beside_the_number_rules(written, spoken):
+    assert clean(written) == spoken
+
+
 @pytest.mark.parametrize("text", [
     "$HOME", "echo $x", "o $ sozinho", "custa $ e pronto", "pague $$ x", "1,5", "A$5", "C$ 10", "x$5", "$9,000abc",
-    "$1,234.567", "$1.234,567", "$1,23,456", "$1234,567", "$0.125", "20 €uros", "5USDT", "2 mil",
+    "$1,234.567", "$1.234,567", "$1,23,456", "$1234,567", "20 €uros", "5USDT", "2 mil",
     "o R$", "R$ x", "USD", "a USD b", "USDA 5", "$1234567890123456",
 ])
 def test_what_is_not_an_amount_of_money_is_left_alone(text):
@@ -181,6 +193,32 @@ def test_what_is_not_a_thousands_separator_is_left_alone(text):
     assert clean(text) == text
 
 
+@pytest.mark.parametrize("written, spoken", [
+    # the owner's report: "um cinco segundos" and "dois cinco por cento"
+    ("1.5 segundos", "1 ponto 5 segundos"), ("2.5%", "2 ponto 5%"), ("0.5", "0 ponto 5"), ("1.25", "1 ponto 25"),
+    ("Python 3.12", "Python 3 ponto 12"), ("1.2.3", "1 ponto 2 ponto 3"), ("2.10.0", "2 ponto 10 ponto 0"),
+    ("versão 3.12.", "versão 3 ponto 12."), ("1.0", "1 ponto 0"), ("2026.12", "2026 ponto 12"),
+    # a decimal part that starts with zero is read digit by digit already; one of three or more digits is not
+    ("1.05", "1 ponto 05"), ("0.05", "0 ponto 05"), ("3.14159", "3 ponto 1 4 1 5 9"), ("0.125", "0 ponto 1 2 5"),
+    ("1.0625", "1 ponto 0 6 2 5"), ("1234.567", "1234 ponto 5 6 7"),
+    # an address is said part by part, also when its four parts happen to be three digits each
+    ("192.168.0.1", "192 ponto 168 ponto 0 ponto 1"), ("192.168.100.200", "192 ponto 168 ponto 100 ponto 200"),
+    ("1.234.567.890", "1234567890"),  # not an address: a part above 255
+    # thousands and then a decimal in the English style
+    ("9,000.50", "9000 ponto 50"), ("1,234,567.5", "1234567 ponto 5"),
+])
+def test_a_decimal_dot_is_said_as_ponto(written, spoken):
+    assert clean(written) == spoken
+
+
+@pytest.mark.parametrize("text", [
+    "2,5", "em 2026. Depois", "config.json", "v8.dev", "arquivo2.txt", "v1.5", "x1.5", "1.5x", "3.12.txt", "05.01",
+    "01.5", "1.2.3a", "a1.2.3", "1.234,56", "1,234.567", "1.2,3", "1.2.3.4.5.6.7.8.9.0.1.2.3.4.5.6",
+])
+def test_what_is_not_a_decimal_dot_is_left_alone(text):
+    assert clean(text) == text
+
+
 @pytest.mark.parametrize("unit", ["$9,000 ", "$", "R$ 1.234,56 ", "1 ", "1,", "9 9 USD ", "$1" + "," * 3,
                                   "$" + "9" * 99_999, "9" * 99_996 + " USD", "$" + "9,000" * 20_000])
 def test_a_line_of_100000_characters_of_money_is_cleaned_in_under_a_second(unit):
@@ -190,7 +228,8 @@ def test_a_line_of_100000_characters_of_money_is_cleaned_in_under_a_second(unit)
     assert time.perf_counter() - began < 1.0
 
 
-@pytest.mark.parametrize("unit", ["10,000 ", "123,", "1.000.000 ", "1,"])
+@pytest.mark.parametrize("unit", ["10,000 ", "123,", "1.000.000 ", "1,", "1.5 ", "0.125 ", "1.", "192.168.0.1 ",
+                                  "1.5x"])
 def test_a_line_of_100000_characters_of_numbers_is_cleaned_in_under_a_second(unit):
     line = (unit * (100_000 // len(unit) + 1))[:100_000]
     began = time.perf_counter()

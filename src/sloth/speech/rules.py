@@ -1,6 +1,6 @@
 """Cleans one piece of text: takes out what a listener should not hear, rewrites the few written forms the voice would
-misread (an amount of money, a size after a number, a number's thousands separators, a time like 15h30) as a person
-says them, and leaves the rest as it was written.
+misread (an amount of money, a size after a number, a number's separators, a time like 15h30) as a person says them,
+and leaves the rest as it was written.
 
 `clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line.
 """
@@ -287,19 +287,44 @@ def _sizes_to_words(text: str) -> str:
 
 
 # -- a number with separators -----------------------------------------------------------------------------------------
-# `10,000` is not "dez vírgula zero zero zero": a thousands separator is dropped and the voice reads the plain digits
-# right at every size. A comma before exactly three digits is taken as thousands, the English way, because that is what
-# it means in what is read here far more often than a Portuguese decimal does. It runs after the money rule, which
-# reads its own separators, and after the size rule, which decides a unit's plural from the number as written.
+# `10,000` is not "dez vírgula zero zero zero" and `1.5` is not "um cinco": a thousands separator is dropped, since the
+# voice reads plain digits right at every size, and any other dot between digits is said "ponto". A comma before
+# exactly three digits is taken as thousands, the English way, because that is what it means in what is read here far
+# more often than a Portuguese decimal does. It runs after the money rule, which reads its own separators, and after
+# the size rule, which decides a unit's plural from the number as written (`2.1 GB` is not "2 ponto 1 gigabaite").
 # Atomic, so a number that turns out to be glued to a word (`10,000abc`, `3.12.txt`) is left whole, not retried shorter.
 _NUMBER = re.compile(rf"{_NUMBER_START}(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")
+
+
+def _is_address(parts: list[str]) -> bool:
+    """Four parts of at most 255, as `192.168.100.200`, which is an address and not a number in the thousands."""
+    return len(parts) == 4 and all(int(part) <= 255 for part in parts)
+
+
+def _dotted(parts: list[str]) -> str:
+    """The parts of a number written with dots, said with "ponto" between them: that is how a person says a decimal
+    written the English way and a version alike (`1.5`, `3.12`, `1.2.3`), so there is no need to guess which it is. The
+    voice reads a decimal part of three or more digits as one number ("ponto cento e vinte e cinco"), so it is written
+    digit by digit; a shorter one is read right, even with a zero first ("ponto zero cinco")."""
+    if len(parts) == 2 and len(parts[1]) >= 3:
+        parts = [parts[0], " ".join(parts[1])]
+    return " ponto ".join(parts)
 
 
 def _number_as_said(match: re.Match) -> str:
     written = match.group()
     if sum(c.isdigit() for c in written) > _MOST_DIGITS:
         return written
-    return _thousands_digits(written) or written
+    dot_parts = written.split(".") if "," not in written else None
+    thousands = _thousands_digits(written)
+    if thousands and not (dot_parts and _is_address(dot_parts)):
+        return thousands
+    if dot_parts:  # a whole part with a zero first (`05.01`) is no decimal and no version, and is left as written
+        return written if len(dot_parts[0]) > 1 and dot_parts[0][0] == "0" else _dotted(dot_parts)
+    whole, dot, decimals = written.rpartition(".")  # `9,000.50`: thousands, then a decimal the English way
+    if dot and len(decimals) <= 2 and (grouped := _thousands_digits(whole)) and "." not in whole:
+        return f"{grouped} ponto {decimals}"
+    return written  # a comma decimal (`2,5`) is read right already; groups that disagree (`1,234.567`) are not guessed
 
 
 def _numbers_as_said(text: str) -> str:
