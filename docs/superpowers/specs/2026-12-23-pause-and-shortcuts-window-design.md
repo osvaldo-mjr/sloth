@@ -1,0 +1,108 @@
+# Pause, a shortcuts window, and three reading rules
+
+Date: 2026-12-23. Asked for by the owner after a day of use.
+
+## Why
+
+- A reading can only be stopped, and stopping loses the place. The owner wants to pause and go on.
+- There are now three shortcuts and the only way to change one is to edit `config.json` by hand.
+- After saving a pronunciation the fields stay filled, which reads as "not saved yet".
+- A word taught to the table is not recognised in its plural.
+- What is inside parentheses or quotation marks is read as if it were part of the sentence around it. The voice cannot
+  lower its tone the way a person does, so nothing tells the listener an aside began or ended.
+
+## Goals
+
+1. One shortcut pauses a reading and the same one goes on with it.
+2. A window where each shortcut is changed by pressing the new combination.
+3. Saving a pronunciation empties the fields and says what was saved.
+4. A table word is also found with an `s` after it.
+5. An aside in parentheses and a quotation are announced in words.
+
+## Not goals
+
+- No pause button in the tray or in a window; the shortcut is the control.
+- No settings window for anything other than the shortcuts.
+- No reading rule a person writes (regular expressions in a file). Decided against on 2026-12-23: a pattern needs
+  logic and a test, and the pronunciations window already takes a phrase.
+- No English reading rules. Sloth reads Portuguese; where a written form is ambiguous the Brazilian reading wins.
+
+## 1. Pause
+
+- New setting `pause_hotkey`, default `ctrl+alt+p`, validated like the other two.
+- Pressed while a reading sounds: the sound stops within 0.1 s and the reading keeps its place.
+- Pressed while paused: the reading goes on **from the start of the segment that was sounding**, not from the middle
+  of a word. A pause that fell inside the silence after a segment goes on with the next segment.
+- Pressed when nothing is being read: nothing happens. No tone, no notice.
+- The reading shortcut while paused does what it does while reading: it stops the reading for good. A new reading
+  started from anywhere (the window's hear buttons included) replaces a paused one, as it replaces a sounding one.
+- While paused the sound device is given back, as after a stop.
+- A reading left paused for the idle time (`idle_minutes`) is stopped, so the engine is unloaded as it would be after a
+  stop. Nothing is said about it.
+- `reader.reading` stays true while paused: a paused reading is still the reading.
+- When `pause_hotkey` names the combination of the reading shortcut or of the pronunciation shortcut, the earlier one
+  keeps it and the later one is said and not started, as `HOTKEY_SAME_AS_READING` does today. Order: reading,
+  pronunciation, pause.
+
+## 2. The shortcuts window
+
+- Tray item "Atalhos" / "Shortcuts", below "Abrir pronúncias".
+- Same Tk thread, same look and same DPI handling as the pronunciations window; opening one does not close the other.
+  What both windows need is used by both, not copied.
+- Three rows, in this order, each with what the shortcut does, the combination it has now, and a "Mudar" / "Change"
+  button:
+  1. Ler a seleção, ou parar a leitura / Read the selection, or stop the reading
+  2. Pausar e continuar a leitura / Pause and go on with the reading
+  3. Abrir as pronúncias na palavra selecionada / Open the pronunciations on the selected word
+- "Mudar" puts the row in a waiting state ("Aperte a nova combinação…" / "Press the new combination…"). The next key
+  pressed together with at least one of Ctrl, Alt or Shift becomes the row's combination, written the way
+  `parse_combo` reads it. Esc leaves the row as it was. A key alone, with no modifier, is refused with a sentence.
+- A combination is applied at once, not on closing: the setting is saved one key at a time (`save_setting`) and the
+  running shortcut is replaced without restarting the program.
+- Refused, with a sentence in the window and the old combination kept and still working:
+  - the combination another row already has;
+  - a combination another program holds (the registration fails).
+- "Restaurar os padrões" / "Restore the defaults" puts the three back, each under the same checks.
+- While a row waits for a combination, the three shortcuts themselves must not fire on the keys being pressed.
+- A combination is shown as people write it: `Ctrl+Shift+Espaço` / `Ctrl+Shift+Space`, `Ctrl+Alt+P`.
+- When the window cannot be built, the tray item opens `config.json` in the editor, as the pronunciations item falls
+  back to its file.
+
+## 3. Saving a pronunciation empties the fields
+
+- After a save that worked: both fields empty, no row selected, the list read again (the saved word is in it), the
+  cursor in the word field, and the status line says what was saved: "Guardado: application" / "Saved: application".
+- A save that was refused keeps the fields as they were, as today.
+- Remove is unchanged.
+
+## 4. Plural
+
+- A table word is also matched with an `s` right after it, and is then said as its spoken form followed by `s`:
+  `application = apliqueichon` reads `applications` as `apliqueichons`.
+- A line for the plural itself wins over the rule.
+- The capitals rule is the word's: `API` (all capitals, matched only as written) is matched in `APIs`, not in `apis`.
+- Only when the spoken form ends in a letter; a spoken form that ends in punctuation has no plural.
+- Only an added `s`. `processes` and Portuguese plurals are a line the person writes.
+
+## 5. Parentheses, quotation marks and dashes
+
+How a person reads them aloud: with a pause and a change of tone. Saying "abre aspas ... fecha aspas" is what
+newsreaders and people dictating do; the voice cannot change its tone on request, so words are the mark.
+
+- **Parentheses, always in words.** `O arquivo (config.json) fica na pasta.` is said
+  `O arquivo, abre parênteses, config.json, fecha parênteses, fica na pasta.` The commas are the breath; none is
+  doubled beside punctuation that is already there, and none is left before a full stop.
+  Not an aside, left as written: a parenthesis glued to the word before it (`f(x)`, `arquivo(s)`, `print()`), a list
+  marker (`a)`, `1)`), an empty pair, a pair that does not close in the same paragraph.
+- **Quotation marks, in words only around a quotation.** Four words or more between the marks is said
+  `abre aspas, ..., fecha aspas`. Fewer (a word, a button's name, a term) stays as it is today. Marks: `"…"`, `“…”`,
+  `«…»`, and `'…'` / `‘…’` only when they wrap whole words (an apostrophe inside a word is no mark). A mark with no
+  partner in the same paragraph is left as written. Inches (`15"`) are no mark.
+- **Dashes, a pause and no word.** A spaced `—` or `–` inside a sentence is a breath, and one that opens a line of
+  dialogue is dropped. A dash does not say whether it opens or closes, so it is never named. Whether the voice
+  already breathes at a dash is measured before anything is rewritten; a hyphen is never touched.
+
+## What is left to the builder
+
+Names of functions and files, how the Tk thread serves two windows, how a running shortcut is replaced, how the
+player holds a reading, and the wording of the refusals, in both languages.
