@@ -148,7 +148,7 @@ def test_defaults_are_written_when_there_is_no_file(tmp_path):
     path = tmp_path / "Sloth" / "config.json"
     write_defaults(path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data == {"speed": 1.3, "voice": "pf_dora", "language": "pt-br", "idle_minutes": 5,
+    assert data == {"speed": 1.3, "voice": "pf_dora", "english_voice": "af_heart", "language": "pt-br", "idle_minutes": 5,
                     "hotkey": "ctrl+shift+space", "pronunciation_hotkey": "ctrl+alt+f", "pause_hotkey": "ctrl+alt+p",
                     "copy_chord": "ctrl+c", "keep_last_reading": True,
                     "pauses_ms": {"clause": 120, "sentence": 250, "line": 350, "item": 350, "cell": 200,
@@ -186,6 +186,38 @@ def test_the_pause_shortcut_is_checked_by_the_keys_module_like_the_other_two(tmp
     for refused in ("ctrl+c", "ctrl+banana", "p"):
         write(path, {"pause_hotkey": refused})
         assert load_settings(path) == (Settings(), True), refused
+
+
+def test_the_english_voice_starts_at_af_heart_and_a_file_without_it_uses_that(tmp_path):
+    path = tmp_path / "config.json"
+    assert Settings().english_voice == "af_heart"
+    write(path, {"voice": "pm_alex"})  # a file written before the setting existed, like the owner's
+    assert load(path) == (Settings(voice="pm_alex"), False)
+    write(path, {"english_voice": "bf_emma"})
+    assert load(path) == (Settings(english_voice="bf_emma"), False)
+
+
+def test_an_empty_english_voice_is_accepted_and_turns_english_reading_off(tmp_path):
+    path = tmp_path / "config.json"
+    write(path, {"english_voice": ""})
+    assert load(path) == (Settings(english_voice=""), False)
+
+
+@pytest.mark.parametrize("value", [3, None, True, ["af_heart"], {"name": "af_heart"}])
+def test_an_english_voice_that_is_not_text_is_reported_and_falls_back_alone(tmp_path, value):
+    path = tmp_path / "config.json"
+    write(path, {"english_voice": value, "speed": 1.5})
+    assert load(path) == (Settings(speed=1.5), True)
+
+
+def test_the_english_voice_is_saved_alone_like_the_others(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"hotkey": "ctrl+alt+f9"}), encoding="utf-8")
+    save_setting(path, Settings(english_voice=""), "english_voice")
+    assert json.loads(path.read_text(encoding="utf-8")) == {"hotkey": "ctrl+alt+f9", "english_voice": ""}
+    s = Settings(english_voice="bm_george")
+    save_settings(path, s)
+    assert load(path) == (s, False)
 
 
 def test_defaults_never_overwrite_a_file_that_is_there(tmp_path):

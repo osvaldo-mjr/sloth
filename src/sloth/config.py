@@ -19,8 +19,9 @@ def _default_pauses() -> dict[str, int]:
 @dataclass
 class Settings:
     speed: float = 1.3
-    voice: str = "pf_dora"
-    language: str = "pt-br"
+    voice: str = "pf_dora"  # reads Portuguese
+    english_voice: str = "af_heart"  # reads a passage in English; "" reads everything with `voice`
+    language: str = "pt-br"  # the phonemizer's language for `voice`
     idle_minutes: float = 5
     hotkey: str = "ctrl+shift+space"  # reads the selection
     pronunciation_hotkey: str = "ctrl+alt+f"  # opens the pronunciations window on the selected word
@@ -68,6 +69,7 @@ def load_settings(path: Path, valid_hotkey: Callable[[str], bool] | None = None)
         "speed": lambda v: _number(v) and MIN_SPEED <= v <= MAX_SPEED,
         "idle_minutes": lambda v: _number(v) and v >= 0,
         "voice": _text,
+        "english_voice": lambda v: isinstance(v, str),  # "" is a choice: English reading off
         "language": _text,
         "hotkey": lambda v: _text(v) and check(v),
         "pronunciation_hotkey": lambda v: _text(v) and check(v),
