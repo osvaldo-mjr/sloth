@@ -345,3 +345,91 @@ def test_what_has_nothing_to_say_is_empty():
 
 def test_zero_width_and_spacing():
     assert clean("a\u200bb\u00a0 c") == "ab c"
+
+
+# -- an English passage ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("$9,000", "9000 dollars"), ("$1", "1 dollar"), ("$9,000.50", "9000 dollars and 50 cents"), ("$0.01", "1 cent"),
+    ("$9k", "9 thousand dollars"), ("$2.5M", "2.5 million dollars"), ("$3 billion", "3 billion dollars"),
+    ("€50", "50 euros"), ("50€", "50 euros"), ("£20", "20 pounds"), ("R$ 9.000,00", "9000 reais"),
+    ("9,000 USD", "9000 dollars"), ("US$ 1,234,567", "1234567 dollars"),
+])
+def test_an_amount_of_money_in_an_english_passage_is_said_in_english(written, spoken):
+    assert clean(written, "en") == spoken
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("$0", "0 dollars"), ("€1", "1 euro"), ("£1", "1 pound"), ("R$ 1,00", "1 real"), ("$1.01", "1 dollar and 1 cent"),
+    ("£1.50", "1 pound and 50 pence"), ("£0.01", "1 penny"), ("€0.50", "50 cents"), ("R$ 0,50", "50 centavos"),
+    ("$1M", "1 million dollars"), ("$2.50M", "2.5 million dollars"), ("$2.0M", "2 million dollars"),
+    ("$1k", "1 thousand dollars"), ("R$ 2,5 milhões", "2.5 million reais"), ("$2T", "2 trillion dollars"),
+    ("$1,500M", "1500 million dollars"), ("$1,000,000", "1000000 dollars"), ("**$9,000**", "9000 dollars"),
+    ("It costs $5-$10 today.", "It costs 5 dollars-10 dollars today."),
+])
+def test_the_other_amounts_of_an_english_passage_take_the_same_words(written, spoken):
+    assert clean(written, "en") == spoken
+
+
+@pytest.mark.parametrize("text", ["$1,23,456", "A$5", "C$ 10", "$HOME", "$1,234.567", "5USDT", "$9,000abc"])
+def test_what_is_not_an_amount_of_money_is_left_alone_in_english_too(text):
+    assert clean(text, "en") == text
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("12/25/2026", "December 25, 2026"),
+    ("25/12/2026", "December 25, 2026"),  # day first only because month first is no real date
+    ("05/01/2027", "May 1, 2027"), ("2026-12-25", "December 25, 2026"), ("2026/12/25", "December 25, 2026"),
+    ("25.12.2026", "December 25, 2026"),
+    ("2026-12-23 15:30", "December 23, 2026 at 15:30"), ("2026-12-23T15:30:45", "December 23, 2026 at 15:30:45"),
+    ("12/25/2026 3:30 PM", "December 25, 2026 at 3:30 PM"),
+    ("2026-12-23 25:00", "December 23, 2026 25:00"),  # no time of day, so only the date is said
+    ("It shipped on 2026-12-23. Then", "It shipped on December 23, 2026. Then"),
+])
+def test_a_date_in_an_english_passage_is_said_month_first_with_its_name(written, spoken):
+    assert clean(written, "en") == spoken
+
+
+@pytest.mark.parametrize("text", ["31/31/2026", "2026-12-23-design.md", "24/7", "05/01", "29/02/2027", "2026-13-01"])
+def test_what_only_looks_like_a_date_is_left_alone_in_english_too(text):
+    assert clean(text, "en") == text
+
+
+def test_the_rules_that_write_portuguese_words_do_not_run_on_an_english_passage():
+    assert clean("It is 15h30 and 10.000 users, 2 GB", "en") == "It is 15h30 and 10.000 users, 2 GB"
+    assert clean("At 15:30 it took 1.5 seconds and 3,141 tries", "en") == "At 15:30 it took 1.5 seconds and 3,141 tries"
+
+
+def test_the_steps_that_take_things_out_run_on_an_english_passage():
+    assert clean("Done ✅ and **bold** and `code` 🎉", "en") == "Done and bold and code"
+    assert clean("A → B => C", "en") == "A, B, C"
+    assert clean("## Heading", "en") == "Heading"
+    assert clean("see https://www.example.com/a/b now", "en") == "see link example.com now"
+    assert clean("-----", "en") == ""
+    assert clean("The reader – which runs on the card – got fast.", "en") == (
+        "The reader, which runs on the card, got fast.")
+
+
+def test_a_realistic_english_paragraph_is_cleaned_whole():
+    written = ("**Release notes** ✅ — The update ships on 12/25/2026 3:30 PM and costs $9,000.50 "
+               "(about €8,500) per seat; see https://www.example.com/notes → the team said "
+               '"we will not raise the price again" at 15:30.')
+    assert clean(written, "en") == (
+        "Release notes — The update ships on December 25, 2026 at 3:30 PM and costs 9000 dollars and 50 cents, "
+        "open parenthesis, about 8500 euros, close parenthesis, per seat; see link example.com, the team said, quote, "
+        "we will not raise the price again, end quote, at 15:30.")
+
+
+def test_the_language_is_portuguese_when_none_is_given():
+    assert clean("$9,000 em 12/25/2026 (nota)") == clean("$9,000 em 12/25/2026 (nota)", "pt") == (
+        "9000 dólares em 25 de dezembro de 2026, abre parênteses, nota, fecha parênteses")
+
+
+@pytest.mark.parametrize("unit", ["$9,000 ", "R$ 1.234,56 ", "$" + "9,000" * 20_000, "9" * 99_996 + " USD",
+                                  "05/01/2027 ", "2026-12-23T15:30:00 ", "1/1/1", "2026-12-23-", '"a b c d" ', "(a "])
+def test_a_line_of_100000_characters_of_an_english_passage_is_cleaned_in_under_a_second(unit):
+    line = (unit * (100_000 // len(unit) + 1))[:100_000]
+    began = time.perf_counter()
+    clean(line, "en")
+    assert time.perf_counter() - began < 1.0

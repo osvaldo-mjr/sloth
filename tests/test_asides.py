@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from sloth.speech.asides import parentheses_in_words, quotations_in_words
 from sloth.speech.rules import clean
 
 # -- parentheses -----------------------------------------------------------------------------------------------------
@@ -178,6 +179,52 @@ def test_hyphens_ranges_and_unspaced_dashes_are_never_touched():
     assert clean("de 10 – 20 itens") == "de 10 – 20 itens"
     assert clean("2026–2027 e 2028—2029") == "2026–2027 e 2028—2029"
     assert clean("um - dois") == "um - dois"
+
+
+# -- in an English passage --------------------------------------------------------------------------------------------
+# The same rule with other words: what is an aside, four words for a quotation and the commas are not the language's.
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("The file (config.json) is in the folder.",
+     "The file, open parenthesis, config.json, close parenthesis, is in the folder."),
+    ("It works (like this).", "It works, open parenthesis, like this, close parenthesis."),
+    ("(Note) the file", "Open parenthesis, Note, close parenthesis, the file"),
+    ("He left. (It was quick.) Then he came back.",
+     "He left. Open parenthesis, It was quick. Close parenthesis. Then he came back."),
+])
+def test_an_aside_in_parentheses_is_announced_in_english(written, spoken):
+    assert clean(written, "en") == spoken
+
+
+@pytest.mark.parametrize("text", ["call f(x) now", "the options are (a) one and (b) two", "see note (1) here"])
+def test_what_is_not_an_aside_is_left_as_written_in_english_too(text):
+    assert clean(text, "en") == text
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ('She said "you can build it now" and left.', "She said, quote, you can build it now, end quote, and left."),
+    ("She said “you can build it now” and left.", "She said, quote, you can build it now, end quote, and left."),
+    ('"You can build it now", she said.', "Quote, You can build it now, end quote, she said."),
+    ('He said: "Let us go now. It is late." Then he left.',
+     "He said: quote, Let us go now. It is late. End quote. Then he left."),
+])
+def test_a_quotation_of_four_words_or_more_is_announced_in_english(written, spoken):
+    assert clean(written, "en") == spoken
+
+
+def test_three_words_between_marks_are_a_term_in_english_too():
+    assert clean('Click "Save and exit" now', "en") == 'Click "Save and exit" now'
+    assert clean("I don't think it's the dogs' owners", "en") == "I don't think it's the dogs' owners"
+
+
+def test_the_words_of_an_aside_and_a_quotation_are_portuguese_unless_others_are_given():
+    assert parentheses_in_words("o arquivo (config.json) aqui") == (
+        "o arquivo, abre parênteses, config.json, fecha parênteses, aqui")
+    assert quotations_in_words('ela disse "pode construir isso agora" e saiu') == (
+        "ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu")
+    assert parentheses_in_words("o arquivo (config.json) aqui", "open parenthesis", "close parenthesis") == (
+        "o arquivo, open parenthesis, config.json, close parenthesis, aqui")
 
 
 # -- the worst lines ---------------------------------------------------------------------------------------------------

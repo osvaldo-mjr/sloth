@@ -1,16 +1,26 @@
-"""Cleans one piece of text: takes out what a listener should not hear, rewrites the few written forms the voice would
-misread (an amount of money, a date, a time like 15h30 or 15:30, a size after a number, a number's separators) as a
-person says them, and leaves the rest as it was written.
+"""Cleans one piece of text, in the language it is read in: takes out what a listener should not hear, rewrites the few
+written forms the voice would misread as a person says them, and leaves the rest as it was written.
 
-`clean` runs an ordered list of small named steps. A rule is added as one function in `_STEPS` and one test line. The
-last three steps, which say parentheses, quotations and dashes, live in `asides.py` and are listed here in their order.
+In Portuguese those forms are an amount of money, a date, a time like 15h30 or 15:30, a size after a number and a
+number's separators. In English they are an amount of money and a date, said in the English words of `english.py`; the
+rest is read right by the English phonemizer as it is written. What counts as an amount or a date is one mechanism for
+both, in `money_and_dates.py`, and only the words differ.
+
+`clean` runs an ordered list of small named steps, one list per language in `_STEPS`, the steps that take things out
+shared by both. A rule is added as one function in a list and one test line. The last three steps, which say
+parentheses, quotations and dashes, live in `asides.py` and are listed here in their order.
 """
 
 import re
 import unicodedata
+from functools import partial
 from typing import NamedTuple
 
+from sloth.speech import english
 from sloth.speech.asides import dashes_as_breaths, parentheses_in_words, quotations_in_words
+from sloth.speech.money_and_dates import (BILLION, BRL, CLOCK, EUR, GBP, MILLION, MOST_DIGITS, NUMBER_START, THOUSAND,
+                                          TRILLION, USD, Amount, amounts_said, clock_value, dates_said,
+                                          thousands_digits)
 
 # -- what counts as an emoji, a decoration or an arrow ------------------------------------------------------------
 # The one place that decides it, by Unicode ranges. There is no emoji library on purpose: these ranges are the
@@ -135,14 +145,13 @@ def _collapse_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
-# The rules below run on collapsed text, so "one space" also covers the no-break space a browser copies, and each
-# starts a number only where no letter, digit or decimal separator stands before it: a number begins there once.
-_NUMBER_START = r"(?<![\w.,])"
+# The rules below run on collapsed text, and a number begins only where `NUMBER_START` allows it.
 
 # -- an amount of money ---------------------------------------------------------------------------------------------
 # `$9,000` is not "dólar nove vírgula zero zero zero": an amount is said as a person says it, the number first and the
-# currency's name after it. It runs before the size and time rules, which reshape a number, and after the markdown and
-# address steps, so `**$9,000**` has lost its asterisks and a `$` inside an address has gone with the address.
+# currency's name after it. What is an amount is `money_and_dates.py`'s; the words are these. It runs before the size
+# and time rules, which reshape a number, and after the markdown and address steps, so `**$9,000**` has lost its
+# asterisks and a `$` inside an address has gone with the address.
 
 
 class _Currency(NamedTuple):
@@ -151,69 +160,10 @@ class _Currency(NamedTuple):
     feminine: bool = False
 
 
-_DOLLAR, _REAL, _EURO = _Currency("dólar", "dólares"), _Currency("real", "reais"), _Currency("euro", "euros")
-_POUND = _Currency("libra", "libras", feminine=True)
-_SIGN_BEFORE = {"US$": _DOLLAR, "U$": _DOLLAR, "$": _DOLLAR, "USD": _DOLLAR, "R$": _REAL, "BRL": _REAL,
-                "€": _EURO, "EUR": _EURO, "£": _POUND, "GBP": _POUND}
-_SIGN_AFTER = {sign: currency for sign, currency in _SIGN_BEFORE.items() if sign == "€" or sign.isalpha()}
-
-_THOUSAND, _MILLION = ("mil", "mil"), ("milhão", "milhões")
-_BILLION, _TRILLION = ("bilhão", "bilhões"), ("trilhão", "trilhões")
-_MAGNITUDE_LETTER = {"k": _THOUSAND, "K": _THOUSAND, "m": _MILLION, "M": _MILLION, "MM": _MILLION,
-                     "b": _BILLION, "B": _BILLION, "T": _TRILLION}  # glued to the number: `$9k`, `$2.5M`
-_MAGNITUDE_WORD = {  # glued or after one space, in any capitalisation: `$9 mil`, `R$ 3 bi`, `$2.5 Million`
-    "mil": _THOUSAND, "thousand": _THOUSAND,
-    **dict.fromkeys(("mi", "mn", "million", "millions", "milhão", "milhões", "milhao", "milhoes"), _MILLION),
-    **dict.fromkeys(("bi", "bn", "billion", "billions", "bilhão", "bilhões", "bilhao", "bilhoes"), _BILLION),
-    **dict.fromkeys(("tri", "tn", "trillion", "trillions", "trilhão", "trilhões", "trilhao", "trilhoes"), _TRILLION),
-}
-
-
-def _alternatives(written) -> str:
-    return "|".join(re.escape(w) for w in sorted(written, key=len, reverse=True))
-
-
-# Atomic, so a number that turns out not to end a word (`$9,000abc`) is left whole rather than retried shorter.
-_AMOUNT_NUMBER = r"(?P<number>(?>\d+(?:[.,]\d+)*))"
-_AMOUNT_MAGNITUDE = (rf"(?:(?P<letter>{_alternatives(_MAGNITUDE_LETTER)})"
-                     rf"|(?i: ?(?P<word>{_alternatives(_MAGNITUDE_WORD)})))?")
-# A sign before its number (`$9,000`, `R$ 9.000,00`), or `€` or a code after it (`50€`, `9,000 USD`). No letter and
-# no other `$` touches the sign, so `A$5` and `C$ 10`, which are other dollars, are left as written.
-_AMOUNT_SIGN_FIRST = re.compile(
-    rf"(?<![\w$])(?P<sign>{_alternatives(_SIGN_BEFORE)}) ?{_AMOUNT_NUMBER}{_AMOUNT_MAGNITUDE}(?!\w)")
-_AMOUNT_SIGN_LAST = re.compile(
-    rf"{_NUMBER_START}{_AMOUNT_NUMBER}{_AMOUNT_MAGNITUDE} ?(?P<sign>{_alternatives(_SIGN_AFTER)})(?!\w)")
-_SEPARATOR = re.compile(r"[.,]")
-_MOST_DIGITS = 15  # a longer number is no amount or count anybody says, and is left as it was written
-
-
-def _thousands_digits(written: str) -> str | None:
-    """`9,000` and `1.234.567` as their digits: every separator is the same one and is followed by exactly three
-    digits, after a first group of one to three digits that does not start with zero. None for anything else,
-    `1,23,456`, `0,125` and `1.2.3` among them."""
-    groups = _SEPARATOR.split(written)
-    if (len(groups) < 2 or len(set(_SEPARATOR.findall(written))) != 1 or not 1 <= len(groups[0]) <= 3
-            or groups[0][0] == "0" or any(len(group) != 3 for group in groups[1:])):
-        return None
-    return "".join(groups)
-
-
-def _amount_value(written: str) -> tuple[int, str] | None:
-    """`9,000.50` and `9.000,50` are (9000, "50"): a last separator followed by one or two digits begins the decimals,
-    and every other separator is followed by three digits and is the same one, in either style. None when the groups
-    do not agree (`1,234.567`, `1,23,456`, `0.125`), which leaves the amount as it was written. So does a number of
-    more than 15 digits, which Python would also refuse to turn into an integer once it passed 4300."""
-    whole, decimals, decimal_mark = written, "", None
-    last = max(written.rfind("."), written.rfind(","))
-    if last != -1 and len(written) - last - 1 <= 2:
-        whole, decimals, decimal_mark = written[:last], written[last + 1:], written[last]
-    digits = whole
-    if _SEPARATOR.search(whole):
-        digits = _thousands_digits(whole)
-        if digits is None or (decimal_mark and decimal_mark in whole):
-            return None
-    return (int(digits), decimals) if len(digits) <= _MOST_DIGITS else None
-
+_CURRENCIES = {USD: _Currency("dólar", "dólares"), BRL: _Currency("real", "reais"), EUR: _Currency("euro", "euros"),
+               GBP: _Currency("libra", "libras", feminine=True)}
+# "mil" is no noun and is said by `_scaled` itself
+_MAGNITUDES = {MILLION: ("milhão", "milhões"), BILLION: ("bilhão", "bilhões"), TRILLION: ("trilhão", "trilhões")}
 
 _FEMININE_UNITS = ("zero", "uma", "duas", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze",
                    "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove")
@@ -254,34 +204,30 @@ def _units_and_cents(whole: int, cents: int, currency: _Currency) -> str:
     return " e ".join(said)
 
 
-def _scaled(whole: int, decimals: str, magnitude: tuple[str, str], currency: _Currency) -> str:
+def _scaled(whole: int, decimals: str, magnitude: int, currency: _Currency) -> str:
     """With a magnitude the decimals are a fraction, written the Portuguese way, and not cents: `$2.5M` is "2,5 milhões
     de dólares". Only "mil" is not a noun, so only before it does the number agree with a feminine currency."""
     exactly_one = whole == 1 and not decimals
-    number = f"{whole},{decimals}" if decimals else _count(whole, currency) if magnitude is _THOUSAND else str(whole)
-    if magnitude is _THOUSAND:
+    number = f"{whole},{decimals}" if decimals else _count(whole, currency) if magnitude == THOUSAND else str(whole)
+    if magnitude == THOUSAND:
         return f"{'' if exactly_one else number + ' '}mil {currency.many}"
-    return f"{number} {magnitude[0] if exactly_one else magnitude[1]} de {currency.many}"
+    one, many = _MAGNITUDES[magnitude]
+    return f"{number} {one if exactly_one else many} de {currency.many}"
 
 
-def _amount_in_words(match: re.Match) -> str:
-    value = _amount_value(match["number"])
-    if value is None:
-        return match.group()
-    whole, decimals = value
-    currency = _SIGN_BEFORE[match["sign"]]
-    if match["letter"] or match["word"]:
-        magnitude = _MAGNITUDE_LETTER[match["letter"]] if match["letter"] else _MAGNITUDE_WORD[match["word"].lower()]
-        return _scaled(whole, decimals.rstrip("0"), magnitude, currency)
-    return _units_and_cents(whole, int(decimals.ljust(2, "0")) if decimals else 0, currency)
+def _amount_in_words(amount: Amount) -> str:
+    currency = _CURRENCIES[amount.currency]
+    if amount.magnitude:
+        return _scaled(amount.whole, amount.fraction, amount.magnitude, currency)
+    return _units_and_cents(amount.whole, amount.cents, currency)
 
 
 def _amounts_to_words(text: str) -> str:
-    return _AMOUNT_SIGN_LAST.sub(_amount_in_words, _AMOUNT_SIGN_FIRST.sub(_amount_in_words, text))
+    return amounts_said(text, _amount_in_words)
 
 # A size after a number: `2 GB` is not "dois gê bê". Spelled with "ai" on purpose: the voice's phonemizer says
 # "gigabytes" as "gigabítis" and "gigabaites" right.
-_SIZE = re.compile(rf"{_NUMBER_START}(\d+(?:[.,]\d+)*) ?(KB|kB|MB|GB|TB)(?!\w)")
+_SIZE = re.compile(rf"{NUMBER_START}(\d+(?:[.,]\d+)*) ?(KB|kB|MB|GB|TB)(?!\w)")
 _SIZE_WORDS = {"KB": "quilobaite", "kB": "quilobaite", "MB": "megabaite", "GB": "gigabaite", "TB": "terabaite"}
 
 
@@ -299,7 +245,7 @@ def _sizes_to_words(text: str) -> str:
 # which reads its own separators, and after the size rule, which decides a unit's plural from the number as written
 # (`2.1 GB` is not "2 ponto 1 gigabaite").
 # Atomic, so a number that turns out to be glued to a word (`10,000abc`, `3.12.txt`) is left whole, not retried shorter.
-_NUMBER = re.compile(rf"{_NUMBER_START}(?<!:)(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")  # `15:30.5` is no time, no decimal
+_NUMBER = re.compile(rf"{NUMBER_START}(?<!:)(?>\d+(?:[.,]\d+)+)(?![.,]?\w)")  # `15:30.5` is no time, no decimal
 
 
 def _is_address(parts: list[str]) -> bool:
@@ -319,16 +265,16 @@ def _dotted(parts: list[str]) -> str:
 
 def _number_as_said(match: re.Match) -> str:
     written = match.group()
-    if sum(c.isdigit() for c in written) > _MOST_DIGITS:
+    if sum(c.isdigit() for c in written) > MOST_DIGITS:
         return written
     dot_parts = written.split(".") if "," not in written else None
-    thousands = _thousands_digits(written) if written.count(",") != 1 else None  # one comma is a decimal: `3,141`
+    thousands = thousands_digits(written) if written.count(",") != 1 else None  # one comma is a decimal: `3,141`
     if thousands and not (dot_parts and _is_address(dot_parts)):
         return thousands
     if dot_parts:  # a whole part with a zero first (`05.01`) is no decimal and no version, and is left as written
         return written if len(dot_parts[0]) > 1 and dot_parts[0][0] == "0" else _dotted(dot_parts)
     whole, dot, decimals = written.rpartition(".")  # `9,000.50`: thousands, then a decimal the English way
-    if dot and len(decimals) <= 2 and (grouped := _thousands_digits(whole)) and "." not in whole:
+    if dot and len(decimals) <= 2 and (grouped := thousands_digits(whole)) and "." not in whole:
         return f"{grouped} ponto {decimals}"
     return written  # a comma decimal (`2,5`) is read right already; groups that disagree (`1,234.567`) are not guessed
 
@@ -338,7 +284,7 @@ def _numbers_as_said(text: str) -> str:
 
 
 # A time as a whole token: `15h30` is not "quinze agá trinta". Minutes are two digits, 00 to 59, `min` optional.
-_TIME = re.compile(rf"{_NUMBER_START}(\d{{1,2}})h(?:([0-5]\d)(?:min)?)?(?!\w)")
+_TIME = re.compile(rf"{NUMBER_START}(\d{{1,2}})h(?:([0-5]\d)(?:min)?)?(?!\w)")
 # The voice reads a digit before "hora" as masculine ("um hora", "dois horas"), so the feminine hours are written.
 _FEMININE_HOURS = {0: "zero hora", 1: "uma hora", 2: "duas horas", 21: "vinte e uma horas", 22: "vinte e duas horas"}
 
@@ -365,24 +311,17 @@ def _times_to_words(text: str) -> str:
     return _TIME.sub(_time_in_words, text)
 
 
-# A time written with a colon: `15:30` is not "quinze, trinta". Two digits of minutes and of seconds, so a ratio
-# (`16:9`, `2:1`) is left as written, and nothing glued on either side (`a15:30`, `15:300`, `1:2:3:4`). `AM` or `PM`
-# after it, in any capitalisation, with or without dots, turns it into the 24-hour clock and is not said.
-_CLOCK = (r"(?P<hour>\d{1,2}):(?P<minute>[0-5]\d)(?::(?P<second>[0-5]\d))?"
-          r"(?: ?(?P<meridiem>[aApP](?P<dot>\.?)[mM](?P=dot)))?")
-_CLOCK_TIME = re.compile(rf"(?<![\w:.,]){_CLOCK}(?![\w:]|[.,]\d)")
+# A time written with a colon: `15:30` is not "quinze, trinta". What is a time of day is `money_and_dates.py`'s `CLOCK`;
+# here nothing may be glued on either side (`a15:30`, `15:300`, `1:2:3:4`), and `AM` or `PM` is not said.
+_CLOCK_TIME = re.compile(rf"(?<![\w:.,]){CLOCK}(?![\w:]|[.,]\d)")
 
 
 def _clock_said(match: re.Match) -> str | None:
-    """What a `_CLOCK` match says, or None when it is no time of day (`24:00`, `13:30 PM`)."""
-    hour = int(match["hour"])
-    if match["meridiem"]:
-        if not 1 <= hour <= 12:
-            return None
-        hour = hour % 12 + (12 if match["meridiem"][0] in "pP" else 0)
-    if hour > 23:
+    """What a `CLOCK` match says, or None when it is no time of day (`24:00`, `13:30 PM`)."""
+    value = clock_value(match)
+    if value is None:
         return None
-    said = _time_said(hour, int(match["minute"]), int(match["second"] or 0))
+    said = _time_said(*value)
     rest = match.string[match.end():match.end() + 2]
     if match["dot"] and (not rest or rest[0] == " " and (rest[1:].isupper() or rest[1:].isdigit())):
         said += "."  # the last dot of `p.m.` also ended the sentence
@@ -394,54 +333,32 @@ def _clock_times_to_words(text: str) -> str:
 
 
 # -- a date -----------------------------------------------------------------------------------------------------------
-# `05/01/2027` is not "zero cinco zero um dois mil e vinte e sete": day, month by its name, year. Day and month first in
-# the Brazilian order, or the American one when only it is a real date (`12/25/2026`), or year first the ISO way, with
-# `/`, `-` or `.`, the same one twice, and always a four-digit year. A time after it is said after "às". Nothing may be
-# glued on either side, so a file name (`2026-12-23-design.md`) and a day and month alone (`24/7`) are left as written.
-# It runs before the colon-time rule, which would take its time from it, and before the number rule, which would read
-# `05.01.2027` as a version.
+# `05/01/2027` is not "zero cinco zero um dois mil e vinte e sete": day, month by its name, year. What is a date is
+# `money_and_dates.py`'s; here it is read in the Brazilian order, or the American one when only it is a real date
+# (`12/25/2026`), and a time after it is said after "às". It runs before the colon-time rule, which would take its time
+# from it, and before the number rule, which would read `05.01.2027` as a version.
 _MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
            "novembro", "dezembro")
-_DATE = re.compile(
-    r"(?<![\w./:,-])(?P<date>"
-    r"(?P<one>\d{1,2})(?P<sep>[/.-])(?P<two>\d{1,2})(?P=sep)(?P<year>[1-9]\d{3})"
-    r"|(?P<iso_year>[1-9]\d{3})(?P<iso_sep>[/.-])(?P<iso_month>\d{1,2})(?P=iso_sep)(?P<iso_day>\d{1,2}))"
-    rf"(?:[ T]{_CLOCK})?(?![\w/-]|[.,:]\d)")
 
 
-def _is_real_date(day: int, month: int, year: int) -> bool:
-    if not 1 <= month <= 12:
-        return False
-    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
-    return 1 <= day <= (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]
+def _date_said(day: int, month: int, year: int) -> str:
+    return f"{'1º' if day == 1 else day} de {_MONTHS[month - 1]} de {year}"  # the voice reads `1º` as "primeiro"
 
 
-def _date_in_words(match: re.Match) -> str:
-    if match["year"]:
-        year, one, two = int(match["year"]), int(match["one"]), int(match["two"])
-        day, month = (one, two) if _is_real_date(one, two, year) else (two, one)
-    else:
-        year, month, day = int(match["iso_year"]), int(match["iso_month"]), int(match["iso_day"])
-    if not _is_real_date(day, month, year):
-        return match.group()
-    said = f"{'1º' if day == 1 else day} de {_MONTHS[month - 1]} de {year}"  # the voice reads `1º` as "primeiro"
-    if match["hour"] is None:
-        return said
+def _clock_after_date(match: re.Match) -> str | None:
     clock = _clock_said(match)
-    if clock is None:  # `2026-12-23 25:00`: the date is said and the rest left as it was written
-        return said + match.string[match.end("date"):match.end()]
-    return f"{said} {'à' if clock.startswith(('zero hora', 'uma hora')) else 'às'} {clock}"
+    return None if clock is None else f"{'à' if clock.startswith(('zero hora', 'uma hora')) else 'às'} {clock}"
 
 
 def _dates_to_words(text: str) -> str:
-    return _DATE.sub(_date_in_words, text)
+    return dates_said(text, _date_said, _clock_after_date, day_first=True)
 
 
 def _nothing_to_say(text: str) -> str:
     return text if any(c.isalnum() for c in text) else ""
 
 
-_STEPS = (
+_TAKING_OUT = (  # the same in both languages: what a listener should not hear, in either
     _compose,
     _drop_invisible,
     _drop_emoji,
@@ -451,21 +368,38 @@ _STEPS = (
     _addresses_to_hosts,
     _drop_symbol_runs,
     _collapse_whitespace,
-    _amounts_to_words,
-    _dates_to_words,
-    _clock_times_to_words,
-    _sizes_to_words,
-    _numbers_as_said,
-    _times_to_words,
-    dashes_as_breaths,  # the three below run last: they put words and commas around what the rules above have read
-    quotations_in_words,
-    parentheses_in_words,
-    _nothing_to_say,
 )
+_STEPS = {
+    "pt": (
+        *_TAKING_OUT,
+        _amounts_to_words,
+        _dates_to_words,
+        _clock_times_to_words,
+        _sizes_to_words,
+        _numbers_as_said,
+        _times_to_words,
+        dashes_as_breaths,  # the three below run last: they put words and commas around what the rules above have read
+        quotations_in_words,
+        parentheses_in_words,
+        _nothing_to_say,
+    ),
+    # English writes no Portuguese word: its money and dates are said in English, and the times, sizes and numbers
+    # are left to the English phonemizer, which reads `15:30`, `2 GB` and `10,000` as written (measured 2026-12-23).
+    "en": (
+        *_TAKING_OUT,
+        english.amounts_to_words,
+        english.dates_to_words,
+        dashes_as_breaths,
+        partial(quotations_in_words, opening=english.QUOTE, closing=english.END_QUOTE),
+        partial(parentheses_in_words, opening=english.OPEN_PARENTHESIS, closing=english.CLOSE_PARENTHESIS),
+        _nothing_to_say,
+    ),
+}
 
 
-def clean(text: str) -> str:
-    """One piece of text in, the same text without what is not read; "" when nothing is left to say."""
-    for step in _STEPS:
+def clean(text: str, language: str = "pt") -> str:
+    """One piece of text in, the same text without what is not read; "" when nothing is left to say. `language` is
+    "pt" or "en", the language the passage is read in."""
+    for step in _STEPS[language]:
         text = step(text)
     return text
