@@ -1,6 +1,10 @@
 """Says the marks that set a passage apart from the sentence around it: a parenthesis and a quotation are announced in
 words, as a person dictating does, and a dash is kept as the breath it already is.
 
+The words are an argument, Portuguese by default ("abre parênteses", "abre aspas") and English for an English passage
+("open parenthesis", "quote"); everything else, what is an aside, how many words make a quotation and where the commas
+go, is one rule for both languages.
+
 The voice cannot lower its tone for an aside the way a person reading aloud does, so without a word nothing tells the
 listener that one began or ended. The commas around the words are the breath. Each step works on one cleaned line,
 which is what "the same paragraph" means for a mark that has to find its partner, and each costs one walk over the
@@ -107,7 +111,7 @@ def _is_smiley(text: str, index: int) -> bool:
     return text[index] == ")" or not text[index + 1:index + 2].strip()
 
 
-def _parenthesis_marks(text: str) -> _Marks:
+def _parenthesis_marks(text: str, opening: str, closing: str) -> _Marks:
     """Every pair that is an aside: the two marks pair up as brackets do, in the same paragraph, and are left as
     written when the opening one touches the word before it (`f(x)`, `arquivo(s)`, `print()`), when nothing that can be
     said stands between them, when what stands between them numbers an item (`(a)`, `(1)`, `(iv)`), or when one is a
@@ -125,14 +129,15 @@ def _parenthesis_marks(text: str) -> _Marks:
             opened, is_aside = stack.pop()
             if (is_aside and said_before[index] > said_before[opened]
                     and not _NUMBERS_AN_ITEM.fullmatch(text, opened + 1, index)):
-                marks[opened] = (True, "abre parênteses")
-                marks[index] = (False, "fecha parênteses")
+                marks[opened] = (True, opening)
+                marks[index] = (False, closing)
     return marks
 
 
-def parentheses_in_words(text: str) -> str:
-    """`O arquivo (config.json) fica aqui.` is `O arquivo, abre parênteses, config.json, fecha parênteses, fica aqui.`"""
-    marks = _parenthesis_marks(text) if "(" in text else {}
+def parentheses_in_words(text: str, opening: str = "abre parênteses", closing: str = "fecha parênteses") -> str:
+    """`O arquivo (config.json) fica aqui.` is `O arquivo, abre parênteses, config.json, fecha parênteses, fica aqui.`
+    `opening` and `closing` are the words said in place of the two marks."""
+    marks = _parenthesis_marks(text, opening, closing) if "(" in text else {}
     return _wrap(text, marks) if marks else text
 
 
@@ -147,7 +152,7 @@ _WORD = re.compile(r"\w+(?:['’-]\w+)*")  # `d'água`, `don't` and `guarda-chuv
 _MOST_WORDS_NOT_QUOTED = 3  # three words are a term or a name; four are said by somebody
 
 
-def _quote_marks(text: str) -> _Marks:
+def _quote_marks(text: str, opening: str, closing: str) -> _Marks:
     """The pairs that wrap four words or more. A straight mark opens where a word could begin and closes where one has
     ended, so an apostrophe inside a word is no mark, and `15"` closes nothing because nothing is open."""
     starts = [0] * (len(text) + 1)
@@ -176,18 +181,19 @@ def _quote_marks(text: str) -> _Marks:
             opened, _ = stack.pop()
             open_count[family] -= 1
             if words_before[index] - words_before[opened + 1] > _MOST_WORDS_NOT_QUOTED:
-                marks[opened] = (True, "abre aspas")
-                marks[index] = (False, "fecha aspas")
+                marks[opened] = (True, opening)
+                marks[index] = (False, closing)
         elif can_open:
             stack.append((index, family))
             open_count[family] += 1
     return marks
 
 
-def quotations_in_words(text: str) -> str:
+def quotations_in_words(text: str, opening: str = "abre aspas", closing: str = "fecha aspas") -> str:
     """`Ela disse "pode construir agora" e saiu.` is `Ela disse, abre aspas, pode construir agora, fecha aspas, e
-    saiu.` A word, a button's name or a term between marks stays as written."""
-    marks = _quote_marks(text) if _QUOTE.search(text) else {}
+    saiu.` A word, a button's name or a term between marks stays as written. `opening` and `closing` are the words
+    said in place of the two marks."""
+    marks = _quote_marks(text, opening, closing) if _QUOTE.search(text) else {}
     return _wrap(text, marks) if marks else text
 
 
