@@ -38,6 +38,8 @@ If you downloaded the project and prefer to run the file, use `powershell -Execu
 2. Press **Ctrl+Shift+Space**. Reading starts from the beginning of the selection.
 3. Press it again during a reading and it stops at once.
 
+To pause a reading, press **Ctrl+Alt+P**; press it again and the reading goes on from the beginning of the sentence it was saying (in a long sentence, of the part of it that was sounding), not from the middle of a word. A pause in the silence between two sentences goes on with the next one. While paused, **Ctrl+Shift+Space** stops the reading for good, and a new reading replaces it. With nothing being read, Ctrl+Alt+P does nothing. A reading left paused for `idle_minutes` (see Settings) is stopped.
+
 The program waits up to 1.5 seconds for the shortcut's keys to be released. If they are still held after that, it plays a short tone and reads nothing.
 
 If nothing is selected, or the selection has nothing to say, a short tone plays and nothing is read.
@@ -72,12 +74,15 @@ The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting valu
 | `speed` | a number from 0.5 to 2.0 (speech speed) | `1.3` |
 | `voice` | the name of a Portuguese voice in the model | `"pf_dora"` |
 | `language` | the voice's language | `"pt-br"` |
-| `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory | `5` |
-| `hotkey` | the shortcut, for example `"ctrl+shift+space"`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
-| `pronunciation_hotkey` | the shortcut that opens the pronunciations window on the selected word, written like `hotkey`; if it is the same as `hotkey`, the reading keeps it | `"ctrl+alt+f"` |
+| `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory; a reading left paused this long is stopped | `5` |
+| `hotkey` | the shortcut that reads the selection and stops the reading, for example `"ctrl+shift+space"`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
+| `pronunciation_hotkey` | the shortcut that opens the pronunciations window on the selected word, written like `hotkey` | `"ctrl+alt+f"` |
+| `pause_hotkey` | the shortcut that pauses the reading and goes on with it, written like `hotkey` | `"ctrl+alt+p"` |
 | `copy_chord` | `"ctrl+c"` or `"ctrl+insert"`: the keys Sloth sends to copy the selection | `"ctrl+c"` |
 | `keep_last_reading` | `true` or `false`: whether to keep the last reading | `true` |
 | `pauses_ms` | pauses in milliseconds, each a whole number from 0 to 5000 | see below |
+
+If two of the three shortcuts are the same combination, the one higher in the table keeps it, and a notice says which setting does not work.
 
 The pauses in `pauses_ms` are `clause` (between parts of a sentence) 120, `sentence` (end of a sentence) 250, `line` (line break) 350, `item` (list item) 350, `cell` (table cell) 200, `paragraph` 600, `heading` 800 and `end` (end of the text) 0. You can write only the ones you want to change.
 
@@ -99,7 +104,7 @@ The language of the menu and the messages is not in this file: to see the other 
 **Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window; **Ctrl+Alt+F** opens it on the word you selected. When the text has the word on the left, the voice reads what is on the right. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
 
 - **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading would say it now.
-- **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, as a new reading does.
+- **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, paused or not, as a new reading does.
 - **Save** (*Guardar*), or Enter: keeps the pair. A word that comes with Sloth and is saved becomes yours, and your spelling is the one used.
 - **Remove** (*Remover*): takes your word away. If the word also comes with Sloth, its spelling comes back; a word that only comes with Sloth cannot be removed.
 
