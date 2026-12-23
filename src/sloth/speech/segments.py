@@ -1,14 +1,19 @@
-"""Cuts Blocks into the Segments the voice speaks one at a time, each followed by the named pause that comes after it.
+"""Cuts Blocks into the Segments the voice speaks one at a time, each followed by the named pause that comes after it
+and read in the language of the block it came from.
 
-The voice ignores line breaks and pauses irregularly on punctuation, so the cutting and the silences are ours.
+The voice ignores line breaks and pauses irregularly on punctuation, so the cutting and the silences are ours. The
+language is told block by block (`detect.languages_of`), so a change of voice lands where the text already pauses; a
+block is cleaned and cut into sentences in its language, and only a Portuguese one is given the pronunciation table,
+whose spoken forms are Portuguese spellings an English phonemizer would read as nonsense.
 """
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from sloth.blocks import Block, Kind
+from sloth.speech.detect import languages_of
 from sloth.speech.pronounce import apply_pronunciations
 from sloth.speech.rules import clean
 
@@ -28,24 +33,37 @@ class Pause(StrEnum):
 class Segment:
     text: str  # what is handed to the voice, never empty
     pause: Pause  # the silence that follows it
+    language: str = "pt"  # "pt" or "en": the voice and the phonemizer it is read with
 
 
-CODE_BLOCK_WORDS = "trecho de código"
+CODE_BLOCK_WORDS = {"pt": "trecho de código", "en": "code block"}
 MAX_SEGMENT_CHARS = 240
 
 # A run of pieces, each with the pause after it; the last one's pause is None until whatever follows is known.
 _Run = list[tuple[str, Pause | None]]
 
 
-def segments_from_blocks(blocks: Sequence[Block], pronunciations: Mapping[str, str]) -> list[Segment]:
-    spoken = [(block, run) for block in blocks if (run := _block(block, pronunciations))]
+def segments_from_blocks(blocks: Sequence[Block], pronunciations: Mapping[str, str],
+                         english: bool = True) -> list[Segment]:
+    """With `english` false every block is Portuguese and no language is told, as before English was read."""
+    languages = _languages(blocks) if english else ["pt"] * len(blocks)
+    spoken = [(block, language, run) for block, language in zip(blocks, languages)
+              if (run := _block(block, pronunciations if language == "pt" else {}, language))]
     segments: list[Segment] = []
-    for index, (block, run) in enumerate(spoken):
+    for index, (block, language, run) in enumerate(spoken):
         following = spoken[index + 1][0] if index + 1 < len(spoken) else None
-        segments += [Segment(text, pause or _after(block, run[-1][0], following)) for text, pause in run]
+        segments += [Segment(text, pause or _after(block, run[-1][0], following), language) for text, pause in run]
     if segments:
-        segments[-1] = Segment(segments[-1].text, Pause.END)
+        segments[-1] = replace(segments[-1], pause=Pause.END)
     return segments
+
+
+def _languages(blocks: Sequence[Block]) -> list[str]:
+    """One language per block. A code block gives no text, so it takes its neighbours' language; a heading belongs to
+    what follows it."""
+    texts = ["" if block.kind is Kind.CODE else " ".join(block.cells) if block.kind is Kind.ROW else block.text
+             for block in blocks]
+    return languages_of(texts, [block.kind is Kind.HEADING for block in blocks])
 
 
 def _after(block: Block, last_spoken: str, following: Block | None) -> Pause:
@@ -63,14 +81,15 @@ def _after(block: Block, last_spoken: str, following: Block | None) -> Pause:
     return Pause.PARAGRAPH
 
 
-def _block(block: Block, pronunciations: Mapping[str, str]) -> _Run:
+def _block(block: Block, pronunciations: Mapping[str, str], language: str) -> _Run:
     if block.kind is Kind.CODE:
-        return [(CODE_BLOCK_WORDS, None)]
+        return [(CODE_BLOCK_WORDS[language], None)]
     if block.kind is Kind.ROW:
-        return _joined([_clauses(apply_pronunciations(clean(cell), pronunciations)) for cell in block.cells], Pause.CELL)
+        return _joined([_clauses(apply_pronunciations(clean(cell, language), pronunciations)) for cell in block.cells],
+                       Pause.CELL)
     lines = [
-        _joined([_clauses(apply_pronunciations(sentence, pronunciations)) for sentence in _sentences(clean(line))],
-                Pause.SENTENCE)
+        _joined([_clauses(apply_pronunciations(sentence, pronunciations))
+                 for sentence in _sentences(clean(line, language), language)], Pause.SENTENCE)
         for line in block.text.split("\n")
     ]
     run = _joined(lines, Pause.LINE)
@@ -94,7 +113,8 @@ def _joined(runs: list[_Run], pause: Pause) -> _Run:
 
 _SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)\]]*\s+|:\s+(?=\S)")
 _OPENERS = "\"'“‘«([¿¡"
-_ABBREVIATIONS = {"sr", "sra", "dr", "dra", "prof", "pág", "nº", "vs"}
+_ABBREVIATIONS = {"pt": frozenset({"sr", "sra", "dr", "dra", "prof", "pág", "nº", "vs"}),
+                  "en": frozenset({"mr", "mrs", "ms", "dr", "vs", "etc"})}
 _LAST_WORD = re.compile(r"(\w+)$")
 # How far back from a period the word before it is looked for. Longer than every abbreviation, so a word cut by the
 # window is longer than any of them and is never a single letter either: the answer is the one the whole line gives,
@@ -102,9 +122,11 @@ _LAST_WORD = re.compile(r"(\w+)$")
 _LOOK_BACK = 20
 
 
-def _sentences(line: str) -> list[str]:
+def _sentences(line: str, language: str) -> list[str]:
     """A sentence ends at . ! ? … (and a closing quote or bracket) before an uppercase letter, a digit or an opener,
-    and a piece ends at a colon followed by a space and more text, whatever letter comes next."""
+    and a piece ends at a colon followed by a space and more text, whatever letter comes next. A period after one of
+    the language's abbreviations, or after a single letter, ends nothing."""
+    abbreviations = _ABBREVIATIONS[language]
     sentences, start = [], 0
     for end in _SENTENCE_END.finditer(line):
         if end.group().startswith(":"):
@@ -114,7 +136,8 @@ def _sentences(line: str) -> list[str]:
         following = line[end.end():end.end() + 1]
         if not (following.isupper() or following.isdigit() or (following and following in _OPENERS)):
             continue
-        if end.group().rstrip() == "." and _abbreviated(line[max(0, end.start() - _LOOK_BACK):end.start()]):
+        if end.group().rstrip() == "." and _abbreviated(line[max(0, end.start() - _LOOK_BACK):end.start()],
+                                                        abbreviations):
             continue
         sentences.append(line[start:end.end()].strip())
         start = end.end()
@@ -122,13 +145,13 @@ def _sentences(line: str) -> list[str]:
     return [sentence for sentence in sentences if sentence]
 
 
-def _abbreviated(before: str) -> bool:
+def _abbreviated(before: str, abbreviations: frozenset[str]) -> bool:
     """True when the period just after `before` closes an abbreviation or a single letter, not a sentence."""
     word = _LAST_WORD.search(before)
     if not word:
         return False
     word = word.group(1)
-    return word.casefold() in _ABBREVIATIONS or (len(word) == 1 and word.isalpha())
+    return word.casefold() in abbreviations or (len(word) == 1 and word.isalpha())
 
 
 def _clauses(sentence: str) -> _Run:

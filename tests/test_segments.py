@@ -146,3 +146,100 @@ def test_one_line_of_100000_characters_of_marks_is_prepared_in_under_a_second(un
     began = time.perf_counter()
     prepare(None, line, {})  # a line of marks alone says nothing, and the answer is only that it comes at once
     assert time.perf_counter() - began < 1.0
+
+
+# English: each block in its own language.
+
+EN_ONE = "The reader opens the file and checks that the settings are valid."
+EN_TWO = "If the file is missing, the program writes it with the default values."
+PT_ONE = "O leitor abre o arquivo e confere se as configurações estão certas."
+
+
+def test_a_copy_all_in_english_gives_english_segments():
+    blocks = [B(K.PARAGRAPH, EN_ONE), B(K.PARAGRAPH, EN_TWO)]
+    assert segments_from_blocks(blocks, {}) == [S(EN_ONE, P.PARAGRAPH, "en"), S(EN_TWO, P.END, "en")]
+
+
+def test_a_mixed_copy_gives_each_block_its_own_language():
+    blocks = [B(K.PARAGRAPH, PT_ONE), B(K.PARAGRAPH, EN_ONE), B(K.PARAGRAPH, "Fim do texto, até amanhã.")]
+    assert [s.language for s in segments_from_blocks(blocks, {})] == ["pt", "en", "pt"]
+
+
+def test_without_english_every_block_is_portuguese_and_read_as_today():
+    blocks = [B(K.PARAGRAPH, "It costs $9,000 (paid on 12/25/2026)."), B(K.CODE, "x = 1")]
+    assert segments_from_blocks(blocks, {}, english=False) == [
+        S("It costs 9000 dólares, abre parênteses, paid on 25 de dezembro de 2026, fecha parênteses.", P.PARAGRAPH),
+        S("trecho de código", P.END)]
+    assert segments_from_blocks(blocks, {})[0] == S(
+        "It costs 9000 dollars, open parenthesis, paid on December 25, 2026, close parenthesis.", P.PARAGRAPH, "en")
+
+
+def test_prepare_passes_english_on():
+    assert prepare(None, EN_ONE, {}) == [S(EN_ONE, P.END, "en")]
+    assert prepare(None, EN_ONE, {}, english=False) == [S(EN_ONE, P.END)]
+
+
+def test_the_pronunciation_table_is_applied_to_portuguese_segments_only():
+    table = {"file": "fáil"}
+    blocks = [B(K.PARAGRAPH, "Abra o file que está na pasta."), B(K.PARAGRAPH, "Open the file that is in the folder.")]
+    assert segments_from_blocks(blocks, table) == [S("Abra o fáil que está na pasta.", P.PARAGRAPH),
+                                                   S("Open the file that is in the folder.", P.END, "en")]
+
+
+def test_a_code_block_between_english_paragraphs_says_code_block():
+    blocks = [B(K.PARAGRAPH, EN_ONE), B(K.CODE, "load_settings(path)"), B(K.PARAGRAPH, EN_TWO)]
+    assert segments_from_blocks(blocks, {})[1] == S("code block", P.PARAGRAPH, "en")
+
+
+def test_a_code_block_between_portuguese_paragraphs_still_says_trecho_de_codigo():
+    blocks = [B(K.PARAGRAPH, PT_ONE), B(K.CODE, "load_settings(path)"), B(K.PARAGRAPH, PT_ONE)]
+    assert segments_from_blocks(blocks, {})[1] == S("trecho de código", P.PARAGRAPH)
+
+
+def test_an_undecided_heading_before_english_paragraphs_is_english_even_after_a_portuguese_one():
+    blocks = [B(K.PARAGRAPH, PT_ONE), B(K.HEADING, "Next steps", level=2), B(K.PARAGRAPH, EN_ONE)]
+    assert [(s.text, s.language) for s in segments_from_blocks(blocks, {})] == [
+        (PT_ONE, "pt"), ("Next steps", "en"), (EN_ONE, "en")]
+
+
+def test_an_undecided_paragraph_takes_the_language_before_it():
+    blocks = [B(K.PARAGRAPH, PT_ONE), B(K.PARAGRAPH, "Next steps"), B(K.PARAGRAPH, EN_ONE)]
+    assert [s.language for s in segments_from_blocks(blocks, {})] == ["pt", "pt", "en"]
+
+
+def test_a_row_is_told_by_its_cells_joined():
+    blocks = [B(K.ROW, cells=("The setting", "is read when the program starts")), B(K.PARAGRAPH, EN_ONE)]
+    assert [s.language for s in segments_from_blocks(blocks, {})] == ["en", "en", "en"]
+
+
+def test_english_titles_do_not_end_a_sentence():
+    out = segments_from_blocks([B(K.PARAGRAPH, "Mr. Smith arrived at the office. He sat down at the desk.")], {})
+    assert [(s.text, s.language) for s in out] == [("Mr. Smith arrived at the office.", "en"),
+                                                   ("He sat down at the desk.", "en")]
+
+
+@pytest.mark.parametrize("title", ["Mrs.", "Ms.", "Dr.", "vs.", "etc."])
+def test_each_english_abbreviation_is_kept_with_what_follows_it(title):
+    text = f"The note from {title} Brown was sent to the team and it is in the folder."
+    assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, text)], {})] == [text]
+
+
+def test_the_portuguese_abbreviations_are_not_changed_for_portuguese():
+    text = "O Mr. Smith chegou ao escritório. Ele sentou e abriu o arquivo do projeto."
+    assert [s.text for s in segments_from_blocks([B(K.PARAGRAPH, text)], {})] == [
+        "O Mr.", "Smith chegou ao escritório.", "Ele sentou e abriu o arquivo do projeto."]
+
+
+def test_numbered_english_items_keep_their_numbers():
+    blocks = [B(K.ITEM, "Open the settings file in the editor", number=1),
+              B(K.ITEM, "Change the speed and save the file", number=2)]
+    assert segments_from_blocks(blocks, {}) == [S("1. Open the settings file in the editor", P.ITEM, "en"),
+                                                S("2. Change the speed and save the file", P.END, "en")]
+
+
+def test_an_english_line_of_100000_characters_is_prepared_in_under_a_second():
+    line = ("The file is in the folder and it is read at the start. " * 2000)[:100_000]
+    began = time.perf_counter()
+    segments = prepare(None, line, {})
+    assert time.perf_counter() - began < 1.0
+    assert segments and segments[0].language == "en"
