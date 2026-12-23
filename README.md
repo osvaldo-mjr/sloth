@@ -6,7 +6,7 @@ Reads aloud the text you select, in Brazilian Portuguese, with a neural voice (K
 
 It was made for one person's use and is here as it is: it may not suit your case, it may have defects, and nobody promises to fix them. The license is MIT, and its text is in `LICENSE`.
 
-**The voice speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. What you read on screen follows the Windows display language: the tray menu, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
+**The voice speaks Portuguese.** The voice is Portuguese and reads everything as Portuguese, English text included. What you read on screen follows the Windows display language: the tray menu, the pronunciations window, the notices and the installer's and uninstaller's messages are in Portuguese when Windows is in Portuguese, and in English for any other language. Where this README names something you see on screen, it quotes the English label with the Portuguese one beside it.
 
 ## What you need
 
@@ -52,7 +52,7 @@ The program lives in the tray, near the clock. To open it again after closing it
 
 - **Speed** (*Velocidade*): starts at 1.3.
 - **Voice** (*Voz*): among the Portuguese voices the model includes.
-- **Open pronunciations** (*Abrir as pronúncias*): opens your pronunciations file.
+- **Open pronunciations** (*Abrir as pronúncias*): opens the window where you teach the voice how to say a word (see below).
 - **See the last reading** (*Ver a última leitura*): what was copied and what was said.
 - **Start with Windows** (*Abrir com o Windows*): turns it on and off.
 - **Quit** (*Sair*).
@@ -93,13 +93,24 @@ The language of the menu and the messages is not in this file: to see the other 
 
 ### Teach a pronunciation
 
-The file `%APPDATA%\Sloth\pronuncias.txt` is yours. It has one line per word, in the form `how it is written = how it is said`:
+**Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window. When the text has the word on the left, the voice reads what is on the right. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
+
+- **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading would say it now.
+- **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, as a new reading does.
+- **Save** (*Guardar*), or Enter: keeps the pair. A word that comes with Sloth and is saved becomes yours, and your spelling is the one used.
+- **Remove** (*Remover*): takes your word away. If the word also comes with Sloth, its spelling comes back; a word that only comes with Sloth cannot be removed.
+
+What you save applies from the next reading, with no restart. Esc or closing the window loses nothing: every Save is already on disk. The words of the window follow the Windows display language, like the menu.
+
+The window writes to the file `%APPDATA%\Sloth\pronuncias.txt`, which is yours and can also be edited in a text editor. It has one line per word, in the form `how it is written = how it is said`:
 
 ```
 RAM = ram
 ```
 
-What you write there applies from the next reading, with no restart, and takes precedence over the pronunciations that come with the program. A word you have not taught is said the way the voice says it.
+Lines that start with `#` are ignored, and the window keeps them, and any other line it does not touch, as they are. Your words take precedence over the pronunciations that come with the program. A word you have not taught is said the way the voice says it. If the window cannot be drawn on some computer, the menu item opens this file in the editor instead.
+
+Capitals: a word written all in capitals matches only in capitals, so `SE` (the state) never takes `se` (the word). Any other word matches in any capitalisation: `GitHub` covers `Github`, `github` and `GITHUB`, so one line is enough, and two lines that differ only in capitals are the same word, the later one winning. Only whole words are replaced, and a longer word is tried before a shorter one.
 
 ## What is left on disk
 
@@ -154,6 +165,7 @@ This list is only a courtesy: each project's own license applies, not what is wr
 | Kokoro model | the voice | Apache-2.0 |
 | espeak-ng | turning text into phonemes | GPL-3.0 |
 | pystray | the tray icon | LGPL-3.0 |
+| tkinter and Tcl/Tk, which come with Python | the pronunciations window | PSF License; Tcl/Tk's own BSD-style license |
 | sounddevice | playing the sound | MIT |
 | Pillow | drawing the icon | MIT-CMU (HPND) |
 
