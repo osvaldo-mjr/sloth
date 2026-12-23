@@ -73,17 +73,20 @@ def language_of(text: str) -> str | None:
     return None
 
 
-def languages_of(texts: Sequence[str]) -> list[str]:
-    """One language per text: an undecided one takes the nearest decided text before it, else after it, else Portuguese."""
+def languages_of(texts: Sequence[str], leads: Sequence[bool] = ()) -> list[str]:
+    """One language per text: an undecided one takes the nearest decided text before it, else after it, else
+    Portuguese. `leads` marks, text by text, the ones that belong to what follows them, as a heading does: an undecided
+    one of those looks after it first, so "Next steps" over an English paragraph is English whatever came before."""
     found = [language_of(text) for text in texts]
-    settled: list[str] = []
-    before: str | None = None
+    before: list[str | None] = []
+    last: str | None = None
     for language in found:
-        before = language or before
-        settled.append(before or "")
-    after: str | None = None
+        last = language or last
+        before.append(last)
+    after: list[str | None] = [None] * len(found)
+    last = None
     for index in range(len(found) - 1, -1, -1):
-        after = found[index] or after
-        if not settled[index]:
-            settled[index] = after or "pt"
-    return settled
+        last = found[index] or last
+        after[index] = last
+    return [(after[index] or before[index] if index < len(leads) and leads[index] else before[index] or after[index])
+            or "pt" for index in range(len(found))]

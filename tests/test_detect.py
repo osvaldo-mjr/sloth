@@ -197,6 +197,21 @@ def test_an_undecided_text_prefers_the_decided_text_before_it_over_the_one_after
     assert languages_of(texts) == ["en", "en", "pt"]
 
 
+def test_an_undecided_text_that_leads_what_follows_takes_the_language_after_it():
+    texts = ["O arquivo foi salvo quando você fechou a janela.", "Next steps", "The file is saved when you close the window."]
+    assert languages_of(texts, leads=[False, True, False]) == ["pt", "en", "en"]
+
+
+def test_a_text_that_leads_nothing_decided_takes_the_language_before_it():
+    texts = ["The file is saved when you close the window.", "Summary", "42"]
+    assert languages_of(texts, leads=[False, True, False]) == ["en", "en", "en"]
+
+
+def test_a_decided_text_that_leads_keeps_its_own_language():
+    texts = ["Como instalar o programa", "The file is saved when you close the window."]
+    assert languages_of(texts, leads=[True, False]) == ["pt", "en"]
+
+
 def test_a_list_of_undecided_texts_is_all_portuguese():
     assert languages_of(["Resumo", "", "42", "README.md"]) == ["pt", "pt", "pt", "pt"]
 
