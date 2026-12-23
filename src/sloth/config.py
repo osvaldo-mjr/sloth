@@ -24,6 +24,7 @@ class Settings:
     idle_minutes: float = 5
     hotkey: str = "ctrl+shift+space"  # reads the selection
     pronunciation_hotkey: str = "ctrl+alt+f"  # opens the pronunciations window on the selected word
+    pause_hotkey: str = "ctrl+alt+p"  # pauses the reading, and goes on with it
     copy_chord: str = "ctrl+c"
     keep_last_reading: bool = True
     pauses_ms: dict[str, int] = field(default_factory=_default_pauses)
@@ -70,6 +71,7 @@ def load_settings(path: Path, valid_hotkey: Callable[[str], bool] | None = None)
         "language": _text,
         "hotkey": lambda v: _text(v) and check(v),
         "pronunciation_hotkey": lambda v: _text(v) and check(v),
+        "pause_hotkey": lambda v: _text(v) and check(v),
         "copy_chord": lambda v: v in COPY_CHORDS,
         "keep_last_reading": lambda v: isinstance(v, bool),
     }
