@@ -1,0 +1,21 @@
+# A Portuguese answer with an English passage in the middle: each block is read in its own language.
+# The heading says nothing by itself and belongs to the English paragraphs under it, though Portuguese comes before it.
+# GitHub is said with the pronunciation table in Portuguese and left as written in English, whose voice knows it. The
+# last paragraph is Portuguese full of English nouns and stays Portuguese.
+== text
+Rodei os testes de novo e agora passam todos. O problema era a ordem em que o servidor lia as variáveis de ambiente.
+
+## Next steps
+
+Restart the server after you change the environment file, so that the new values are read at startup.
+
+If the build still fails on GitHub, run the tests with the verbose flag and send me the log.
+
+Depois disso, fiz o deploy do build no GitHub e abri um pull request com o fix do cache.
+== spoken
+Rodei os testes de novo e agora passam todos. >> sentence
+O problema era a ordem em que o servidor lia as variáveis de ambiente. >> paragraph
+Next steps >> heading en
+Restart the server after you change the environment file, so that the new values are read at startup. >> paragraph en
+If the build still fails on GitHub, run the tests with the verbose flag and send me the log. >> paragraph en
+Depois disso, fiz o deploy do build no guit râb e abri um pull request com o fix do cache. >> end

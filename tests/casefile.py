@@ -1,8 +1,8 @@
 """Reads one case of the notebook in tests/cases: a copy as it arrives, and the segments a listener should hear from it.
 
 A case file is comment lines starting with `#`, then `== html` or `== text` and the raw input, then `== spoken` and
-one segment per line as `<text> >> <pause name>`. The input keeps its line breaks exactly; the newline that ends the
-input section is not part of it.
+one segment per line as `<text> >> <pause name>`, or `<text> >> <pause name> en` for a segment read in English. The
+input keeps its line breaks exactly; the newline that ends the input section is not part of it.
 """
 
 from dataclasses import dataclass
@@ -22,11 +22,13 @@ class Case:
 
 
 def parse_spoken_line(line: str) -> Segment:
-    """`<text> >> <pause name>`, split at the last ` >> ` so the text may itself hold one."""
-    text, mark, pause = line.rpartition(_SPOKEN_MARK)
-    if not mark or not text.strip():
-        raise ValueError(f"not a spoken line, expected '<text> >> <pause name>': {line!r}")
-    return Segment(text.strip(), Pause(pause.strip()))
+    """`<text> >> <pause name>`, with ` en` after the pause for an English segment, split at the last ` >> ` so the
+    text may itself hold one."""
+    text, mark, after = line.rpartition(_SPOKEN_MARK)
+    words = after.split()
+    if not mark or not text.strip() or len(words) not in (1, 2) or words[1:] not in ([], ["en"]):
+        raise ValueError(f"not a spoken line, expected '<text> >> <pause name>' or '... en': {line!r}")
+    return Segment(text.strip(), Pause(words[0]), "en" if words[1:] else "pt")
 
 
 def load_case(path: Path | str) -> Case:

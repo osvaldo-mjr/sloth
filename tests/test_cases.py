@@ -20,3 +20,16 @@ def test_case(path: Path) -> None:
 
 def test_a_spoken_line_splits_at_its_last_marker() -> None:
     assert parse_spoken_line("a >> b >> line") == Segment("a >> b", Pause.LINE)
+
+
+def test_a_spoken_line_may_end_with_the_english_language() -> None:
+    assert parse_spoken_line("Open the file. >> sentence en") == Segment("Open the file.", Pause.SENTENCE, "en")
+    assert parse_spoken_line("a >> b >> end en") == Segment("a >> b", Pause.END, "en")
+    assert parse_spoken_line("Abra. >> sentence") == Segment("Abra.", Pause.SENTENCE, "pt")
+
+
+@pytest.mark.parametrize("line", ["Abra. >> sentence pt", "Abra. >> sentence fr", "Abra. >> sentence en x",
+                                  "Abra. >> en"])
+def test_a_spoken_line_with_anything_else_after_the_pause_is_refused(line) -> None:
+    with pytest.raises(ValueError):
+        parse_spoken_line(line)

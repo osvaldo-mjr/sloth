@@ -35,6 +35,17 @@ def test_the_header_is_in_the_chosen_language_and_still_a_comment(tmp_path, monk
     assert load_case(path).text == "um"
 
 
+def test_an_english_segment_is_written_with_its_language_and_parses_back(tmp_path):
+    path = tmp_path / "x.txt"
+    segments = [Segment("Olá.", Pause.PARAGRAPH), Segment("Open the file.", Pause.SENTENCE, "en"),
+                Segment("Then save it >> now.", Pause.END, "en")]
+    write_last_reading(path, Captured(None, "Olá.\n\nOpen the file. Then save it >> now."), segments)
+    lines = path.read_text(encoding="utf-8").split("\n")
+    assert lines[lines.index("== spoken") + 1:] == ["Olá. >> paragraph", "Open the file. >> sentence en",
+                                                   "Then save it >> now. >> end en", ""]
+    assert load_case(path).spoken == segments
+
+
 def test_html_is_decoded_with_errors_replaced(tmp_path):
     path = tmp_path / "x.txt"
     html = "<p>ação</p>".encode("utf-8") + b"\xff"

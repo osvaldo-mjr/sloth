@@ -1,0 +1,28 @@
+# An answer all in English, as markdown a terminal assistant prints: every block is read by the English voice.
+# A heading too short to say its language, which takes the paragraph's after it; an amount of money and a date said in
+# English words; an aside in parentheses and a quotation announced in English; a list whose items are short; and a
+# fenced block, which takes the language around it.
+== text
+## Upgrading the plan
+
+The Team plan costs **$1,200** per year and renews on 2026-12-31. The invoice goes to the account owner (the person who created the workspace) a week before the renewal.
+
+As the billing page puts it, "you can cancel at any time before the renewal date". Before you upgrade, do three things:
+
+- Export the current usage report
+- Check that every seat is still in use
+- Remove the members who left the team
+
+```bash
+billing export --format csv
+```
+== spoken
+Upgrading the plan >> heading en
+The Team plan costs 1200 dollars per year and renews on December 31, 2026. >> sentence en
+The invoice goes to the account owner, open parenthesis, the person who created the workspace, close parenthesis, a week before the renewal. >> paragraph en
+As the billing page puts it, quote, you can cancel at any time before the renewal date, end quote. >> sentence en
+Before you upgrade, do three things: >> item en
+Export the current usage report >> item en
+Check that every seat is still in use >> item en
+Remove the members who left the team >> paragraph en
+code block >> end en
