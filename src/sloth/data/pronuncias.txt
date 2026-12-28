@@ -20,3 +20,16 @@ terabytes = terabaites
 # Names the voice spells or mangles: "jíti ub" and letter by letter "cê tê erre éle".
 GitHub = guit râb
 Ctrl = contrôu
+# English words of everyday work at a computer, which the Portuguese voice reads letter by letter or as Portuguese.
+# Each spelling was picked by ear by the owner in his own file and moved here as he wrote it.
+hold = rold
+application = apliqueichon
+app = éépee
+verify = verifai
+staging = stéigin
+json = djaizon
+webhook = webrruque
+gitignore = guit-iguinor
+CV = c v
+CLI = ci elai
+CI = ciai

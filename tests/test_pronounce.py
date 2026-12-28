@@ -51,6 +51,19 @@ def test_builtin_file_teaches_github_and_ctrl():
     assert [apply_pronunciations(word, table) for word in ("Ctrl", "CTRL", "ctrl")] == ["contrôu"] * 3
 
 
+def test_builtin_file_teaches_the_english_words_of_everyday_work():
+    table = builtin_pronunciations()
+    assert apply_pronunciations("O app usa hold e o webhook do staging: verify, application, .gitignore e JSON.", table) == \
+        "O éépee usa rold e o webrruque do stéigin: verifai, apliqueichon, .guit-iguinor e djaizon."
+    assert apply_pronunciations("Apps, webhooks e applications.", table) == "éépees, webrruques e apliqueichons."
+
+
+def test_the_shipped_acronyms_are_said_only_in_capitals():
+    table = builtin_pronunciations()
+    assert apply_pronunciations("O CV, a CLI e o CI.", table) == "O c v, a ci elai e o ciai."
+    assert apply_pronunciations("cv, cli, ci, Cli e Ci.", table) == "cv, cli, ci, Cli e Ci."
+
+
 def test_ctrl_is_found_inside_a_shortcut():
     assert apply_pronunciations("Ctrl+Shift+A", builtin_pronunciations()) == "contrôu+Shift+A"
     assert apply_pronunciations("o Ctrlx e no github.", builtin_pronunciations()) == "o Ctrlx e no guit râb."

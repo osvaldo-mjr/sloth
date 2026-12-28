@@ -12,7 +12,7 @@ b) Ctrl+Shift+A
 — Funciona? — perguntou ele — porque a placa – a nova – é rápida.
 Custa (R$ 9,00) e vence em (05/01/2027). Pronto :)
 == spoken
-O leitor lê o arquivo, abre parênteses, config.json, fecha parênteses, na inicialização. >> sentence
+O leitor lê o arquivo, abre parênteses, config.djaizon, fecha parênteses, na inicialização. >> sentence
 Se faltar, abre parênteses, e isso acontece, abre parênteses, raramente, fecha parênteses, em pastas novas, fecha parênteses, ele cria um padrão. >> line
 Clique em "Salvar" e depois diga, abre aspas, pode construir isso agora, fecha aspas, para o assistente. >> sentence
 Ele respondeu: >> sentence
