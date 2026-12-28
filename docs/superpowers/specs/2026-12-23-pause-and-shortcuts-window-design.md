@@ -129,3 +129,16 @@ newsreaders and people dictating do; the voice cannot change its tone on request
 
 Names of functions and files, how the Tk thread serves two windows, how a running shortcut is replaced, how the
 player holds a reading, and the wording of the refusals, in both languages.
+
+## Changed on 2026-12-28: a paused reading is not lost
+
+Two decisions above were reversed after the owner lost a paused reading while teaching a word.
+
+- A word heard in the pronunciations window no longer replaces the reading. The reading, sounding or paused, gives the
+  sound up and keeps its place, and the pause shortcut goes on with it, during the word or after it. The reading
+  shortcut still ends it for good, and a new reading still replaces it.
+- A reading left paused for the idle time is no longer stopped. Its thread ends and the engine is unloaded as before,
+  and what it had left to say is kept: going on loads the engine again and synthesizes from the segment the pause
+  cut. With `idle_minutes` at 0 a pause therefore still keeps the place.
+
+The reading goes on as it was prepared: a pronunciation saved while it waited is used from the next reading.

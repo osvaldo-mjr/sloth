@@ -714,24 +714,222 @@ def test_shutdown_while_paused_returns_and_leaves_no_thread_alive():
     assert engine.unloads == 1
 
 
-def test_a_reading_left_paused_for_the_idle_time_is_stopped_and_the_engine_unloaded():
+def test_a_reading_left_paused_for_the_idle_time_keeps_its_place_and_the_engine_is_unloaded():
+    before = {t for t in threading.enumerate()}
     reader, engine, player = held()
     reader.start(TWO, 1.3)
     assert player.wait_writing(("play", 10))
+    player.release()
+    assert player.wait_writing(("silence", 250))
+    player.release()
+    assert player.wait_writing(("play", 20))
     reader.pause()
     timer = FakeTimer.made[-1]
     assert timer.started and timer.seconds == 300.0
     assert player.wait_idle()
-    assert wait_for(lambda: engine.spoken == ["a", "bb"])  # the synthesis ahead goes on while paused, up to its queue
     timer.fn()
-    assert not reader.reading and not reader.paused
+    assert reader.reading and reader.paused  # still the reading, still paused: only its thread and the engine went
     assert wait_for(lambda: engine.unloads == 1 and player.log[-1] == "close")
-    assert ("play", 10) not in player.log[2:] and "drain" not in player.log
-    reader.go_on()  # nothing to go on with
-    reader.start([S("ccc", Pause.END)], 1.3)  # the engine loads again for the next reading
+    assert wait_for(lambda: {t for t in threading.enumerate() if t.name.startswith("sloth-")} <= before)
+    player.mark("go on")
+    reader.go_on()  # the engine loads again and the reading goes on from the segment the pause cut
+    assert not reader.paused
     player.let_everything_through()
-    assert wait_for(lambda: engine.spoken == ["a", "bb", "ccc"] and not reader.reading)
+    assert wait_for(lambda: not reader.reading)
+    assert player.log[player.log.index("go on"):] == ["go on", "resume", ("play", 20), ("silence", 0), "drain"]
+    assert engine.spoken == ["a", "bb", "bb"] and engine.loads == 1
     reader.shutdown()
+
+
+def test_a_reading_left_paused_after_its_last_segment_has_no_place_to_keep():
+    reader, engine, player = held()
+    reader.start([S("a", Pause.END)], 1.3)
+    assert player.wait_writing(("play", 10))
+    player.release()
+    assert player.wait_writing(("silence", 0))
+    reader.pause()
+    assert player.wait_idle()
+    FakeTimer.made[-1].fn()
+    assert not reader.reading and not reader.paused
+    reader.go_on()  # nothing to go on with
+    assert wait_for(lambda: engine.unloads == 1)
+    assert engine.spoken == ["a"]
+    reader.shutdown()
+
+
+# A word tried out: what the pronunciations window says, beside the reading.
+
+WORD = [S("ccc", Pause.END)]  # a sound of 30 samples
+
+
+def test_a_word_tried_out_while_paused_is_said_and_the_reading_goes_on_from_where_it_was_paused():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.try_out(WORD, 1.3)
+    assert reader.reading and reader.paused  # the reading is still there, paused, while the word sounds
+    assert player.wait_writing(("play", 30))
+    player.release()
+    assert player.wait_writing(("silence", 0))
+    player.release()
+    assert wait_for(lambda: player.log[-1] == "drain")
+    assert reader.reading and reader.paused  # and after the word has been said
+    player.mark("go on")
+    reader.go_on()
+    assert player.wait_writing(("play", 10))
+    assert not reader.paused
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["resume", ("play", 10), "stop", "stop", "resume", ("play", 30), ("silence", 0), "drain",
+                          "go on", "resume", ("play", 10), ("silence", 250), ("play", 20), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_a_word_tried_out_while_the_reading_sounds_leaves_it_paused_at_the_segment_that_was_sounding():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    player.release()
+    assert player.wait_writing(("silence", 250))
+    player.release()
+    assert player.wait_writing(("play", 20))
+    reader.try_out(WORD, 1.3)
+    assert reader.paused
+    assert player.wait_writing(("play", 30))
+    player.let_everything_through()
+    assert wait_for(lambda: player.log[-1] == "drain")
+    player.mark("go on")
+    reader.go_on()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log[player.log.index("go on"):] == ["go on", "resume", ("play", 20), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_going_on_while_the_tried_word_sounds_cuts_it_and_goes_on_with_the_reading():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.try_out(WORD, 1.3)
+    assert player.wait_writing(("play", 30))
+    reader.go_on()
+    assert player.wait_writing(("play", 10))
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    # The third stop is the going on, cutting the word: its own silence and drain never come.
+    assert player.log == ["resume", ("play", 10), "stop", "stop", "resume", ("play", 30), "stop",
+                          "resume", ("play", 10), ("silence", 250), ("play", 20), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_a_second_word_tried_out_replaces_the_first_and_the_reading_is_still_kept():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.try_out(WORD, 1.3)
+    assert player.wait_writing(("play", 30))
+    reader.try_out([S("dddd", Pause.END)], 1.3)
+    assert player.wait_writing(("play", 40))
+    player.let_everything_through()
+    assert wait_for(lambda: player.log[-1] == "drain")
+    assert reader.paused
+    reader.go_on()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log[-5:] == [("play", 10), ("silence", 250), ("play", 20), ("silence", 0), "drain"]
+    reader.shutdown()
+
+
+def test_a_word_tried_out_with_nothing_being_read_is_just_said():
+    reader, engine, player = held()
+    reader.try_out(WORD, 1.3)
+    assert reader.reading and not reader.paused
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log == ["resume", ("play", 30), ("silence", 0), "drain"]
+    reader.go_on()  # nothing was kept
+    assert not reader.reading
+    reader.shutdown()
+
+
+def test_a_stop_ends_a_kept_reading_for_good_and_cuts_the_word():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.try_out(WORD, 1.3)
+    assert player.wait_writing(("play", 30))
+    reader.stop()
+    assert not reader.reading and not reader.paused
+    reader.go_on()  # the stopped reading does not come back
+    assert wait_for(lambda: reader._current.finished)
+    assert ("play", 10) not in player.log[2:]
+    reader.shutdown()
+
+
+def test_a_stop_after_the_word_was_said_ends_the_kept_reading():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.try_out(WORD, 1.3)
+    player.let_everything_through()
+    assert wait_for(lambda: player.log[-1] == "drain")
+    assert reader.reading
+    reader.stop()
+    assert not reader.reading and not reader.paused
+    reader.shutdown()
+
+
+def test_a_new_reading_replaces_a_kept_one():
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.pause()
+    assert player.wait_idle()
+    reader.try_out(WORD, 1.3)
+    reader.start([S("eeeee", Pause.END)], 1.3)
+    assert not reader.paused
+    player.let_everything_through()
+    assert wait_for(lambda: not reader.reading)
+    assert player.log[-3:] == [("play", 50), ("silence", 0), "drain"]
+    reader.go_on()
+    assert not reader.reading
+    reader.shutdown()
+
+
+def test_the_kept_reading_goes_on_with_the_voices_and_speed_it_started_with():
+    reader, engine, player = held()
+    reader.start([S("a", Pause.SENTENCE, "en")], 1.1)
+    assert player.wait_writing(("play", 10))
+    reader.try_out(WORD, 1.3)
+    reader.set_voices(voices_for("pf_dora", "pt-br", "bf_emma"))
+    player.let_everything_through()
+    assert wait_for(lambda: player.log[-1] == "drain")
+    reader.go_on()
+    assert wait_for(lambda: not reader.reading)
+    assert engine.voices_used == [("af_heart", "en-us"), ("pf_dora", "pt-br"), ("af_heart", "en-us")]
+    reader.shutdown()
+
+
+def test_shutdown_with_a_kept_reading_leaves_no_thread_alive():
+    before = {t for t in threading.enumerate()}
+    reader, engine, player = held()
+    reader.start(TWO, 1.3)
+    assert player.wait_writing(("play", 10))
+    reader.try_out(WORD, 1.3)
+    assert player.wait_writing(("play", 30))
+    reader.shutdown()
+    assert not reader.reading and not reader.paused
+    assert {t for t in threading.enumerate() if t.name.startswith("sloth-")} <= before
+    reader.go_on()  # a reader that is down starts nothing
+    assert {t for t in threading.enumerate() if t.name.startswith("sloth-")} <= before
 
 
 def test_going_on_cancels_the_idle_time_of_the_pause():

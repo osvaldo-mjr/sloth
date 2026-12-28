@@ -38,7 +38,9 @@ If you downloaded the project and prefer to run the file, use `powershell -Execu
 2. Press **Ctrl+Shift+Space**. Reading starts from the beginning of the selection.
 3. Press it again during a reading and it stops at once.
 
-To pause a reading, press **Ctrl+Alt+P**; press it again and the reading goes on from the beginning of the sentence it was saying (in a long sentence, of the part of it that was sounding), not from the middle of a word. A pause in the silence between two sentences goes on with the next one. While paused, **Ctrl+Shift+Space** stops the reading for good, and a new reading replaces it. With nothing being read, Ctrl+Alt+P does nothing. A reading left paused for `idle_minutes` (see Settings) is stopped.
+To pause a reading, press **Ctrl+Alt+P**; press it again and the reading goes on from the beginning of the sentence it was saying (in a long sentence, of the part of it that was sounding), not from the middle of a word. A pause in the silence between two sentences goes on with the next one. While paused, **Ctrl+Shift+Space** stops the reading for good, and a new reading replaces it. With nothing being read, Ctrl+Alt+P does nothing.
+
+A paused reading keeps its place until you stop it, start another one or close the program. A word you hear in the pronunciations window does not take its place: the reading waits, paused, and Ctrl+Alt+P goes on with it, even while the word is still sounding. A reading that is sounding when you hear a word there is paused the same way. After `idle_minutes` (see Settings) paused, the voice leaves the card's memory and the reading still waits: going on then waits for the voice to load again. What you teach in the window is used from the next reading; the one that was paused goes on as it was prepared.
 
 The program waits up to 1.5 seconds for the shortcut's keys to be released. If they are still held after that, it plays a short tone and reads nothing.
 
@@ -91,7 +93,7 @@ The file is `%APPDATA%\Sloth\config.json`. It is created, with the starting valu
 | `voice` | the name of a Portuguese voice in the model | `"pf_dora"` |
 | `english_voice` | the name of an English voice in the model (`af_` and `am_` are American, `bf_` and `bm_` British), or `""` to read everything with the Portuguese voice | `"af_heart"` |
 | `language` | the Portuguese voice's language, as the phonemizer names it; an English voice is read as British English when its name starts with `b` and as American English otherwise | `"pt-br"` |
-| `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory; a reading left paused this long is stopped | `5` |
+| `idle_minutes` | 0 or more: minutes without reading before the voice leaves the card's memory; a reading left paused this long keeps its place | `5` |
 | `hotkey` | the shortcut that reads the selection and stops the reading, for example `"ctrl+shift+space"`: one key (a letter, a digit, `f1` to `f24`, `space`, `enter`, `tab`, `esc`, `backspace`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `up`, `right` or `down`) with at least one of `ctrl`, `alt`, `shift` and `win`; `ctrl+c` and `ctrl+insert` are not accepted | `"ctrl+shift+space"` |
 | `pronunciation_hotkey` | the shortcut that opens the pronunciations window on the selected word, written like `hotkey` | `"ctrl+alt+f"` |
 | `pause_hotkey` | the shortcut that pauses the reading and goes on with it, written like `hotkey` | `"ctrl+alt+p"` |
@@ -136,7 +138,7 @@ If the window cannot be drawn on some computer, the menu item opens `config.json
 **Open pronunciations** (*Abrir as pronúncias*) in the tray menu opens a small window; **Ctrl+Alt+F** opens it on the word you selected. When the text has the word on the left, the voice reads what is on the right; this applies to Portuguese passages, and an English passage is read without these pronunciations. The list has your words first, marked **yours** (*tua*), then the ones that come with Sloth, marked **comes with Sloth** (*vem com o Sloth*). Choosing a row puts its word and its spelling in the two fields below it, **Word in the text** (*Palavra no texto*) and **How the voice reads it** (*Como a voz deve ler*).
 
 - **Hear it as it is today** (*Ouvir como está hoje*): the word on the left, said exactly as a reading of Portuguese would say it now, even when the words are English.
-- **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one stops a reading in progress, paused or not, as a new reading does.
+- **Hear it this way** (*Ouvir assim*): what is typed on the right, as it is, so you can try spellings by ear before keeping one. Either one takes the sound from a reading in progress without ending it: the reading waits, paused, and Ctrl+Alt+P goes on with it.
 - **Save** (*Guardar*), or Enter: keeps the pair. A word that comes with Sloth and is saved becomes yours, and your spelling is the one used. Once it is kept, both fields are emptied, the keyboard goes to the left field for the next word, and the last line says what was saved (**Saved: application**, *Guardado: application*); the word is in the list. A pair that cannot be saved stays in the fields, with the reason on the last line.
 - **Remove** (*Remover*): takes your word away. If the word also comes with Sloth, its spelling comes back; a word that only comes with Sloth cannot be removed.
 

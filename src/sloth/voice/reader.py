@@ -1,6 +1,7 @@
 """Runs one reading at a time: synthesizes segments a few ahead of the sound, each with the voice of its own language,
 cuts it at once on stop or pause, goes on from the start of the segment a pause cut, and unloads the engine after idle
-time."""
+time. A reading keeps its place, without its thread, while a word is tried out beside it and when it is left paused
+for the idle time: only a stop or a new reading ends it."""
 
 from __future__ import annotations
 
@@ -28,13 +29,25 @@ def _daemon_timer(seconds: float, fn: Callable[[], None]) -> threading.Timer:
     return timer
 
 
+class _Kept:
+    """A reading with no thread: what is left of it to say, from the segment it goes on with, and the speed and voices
+    it started with."""
+
+    def __init__(self, segments: list[Segment], speed: float, voices: dict[str, Voice]) -> None:
+        self.segments, self.speed, self.voices = segments, speed, voices
+
+
 class _Reading:
-    def __init__(self, previous: "_Reading | None") -> None:
+    def __init__(self, previous: "_Reading | None", segments: list[Segment], speed: float, voices: dict[str, Voice],
+                 trial: bool) -> None:
         self.cancel = threading.Event()
         self.finished = False
         self.previous = previous
         self.thread: threading.Thread | None = None
+        self.segments, self.speed, self.voices = segments, speed, voices
+        self.trial = trial  # a word tried out beside the reading: never kept, and never ends the reading it interrupts
         # Guarded by Reader._control:
+        self.place = 0  # the segment it would go on with: the one sounding, or the next once its sound is whole
         self.paused = False
         # The player was stopped (by the reading before this one, or by a pause) and must be told to play again before
         # this reading writes to it.
@@ -62,6 +75,7 @@ class Reader:
         self._control = threading.Lock()  # guards everything below; never held while synthesizing or playing
         self._engine_lock = threading.Lock()  # serializes engine calls
         self._current: _Reading | None = None
+        self._kept: _Kept | None = None  # a reading that gave its thread up and waits to go on
         self._idle_timer: Any = None
         self._voices = dict(voices)
         self._warm: threading.Thread | None = None
@@ -69,49 +83,57 @@ class Reader:
 
     @property
     def reading(self) -> bool:
-        """True while a reading sounds and while it is paused: a paused reading is still the reading."""
+        """True while a reading sounds, while it is paused and while it is kept: a paused reading is still the
+        reading."""
         with self._control:
-            return self._active(self._current)
+            return self._active(self._current) or self._kept is not None
 
     @property
     def paused(self) -> bool:
+        """True while there is a reading to go on with: one paused, or one kept (even while a tried word sounds)."""
         with self._control:
             reading = self._current
-            return self._active(reading) and reading.paused
+            return (self._active(reading) and reading.paused) or self._kept is not None
 
     @staticmethod
     def _active(reading: _Reading | None) -> bool:
         return reading is not None and not reading.finished and not reading.cancel.is_set()
 
     def start(self, segments: Sequence[Segment], speed: float) -> None:
+        """A new reading, in place of whatever was being read, paused or kept."""
         with self._control:
             if self._down:
                 return
-            self._cancel_idle()
-            previous = self._current
-            if previous is not None and not previous.finished:
-                self._cancel(previous)
-            reading = _Reading(previous)
-            self._current = reading
+            self._kept = None
             # The voices as they are now: one changed from the tray is used from the next reading.
-            reading.thread = threading.Thread(
-                target=self._run, args=(reading, list(segments), speed, dict(self._voices)), name="sloth-reading",
-                daemon=True
-            )
-            reading.thread.start()
+            self._begin(list(segments), speed, dict(self._voices), trial=False)
+
+    def try_out(self, segments: Sequence[Segment], speed: float) -> None:
+        """Says `segments` beside the reading, as the pronunciations window does with a word: a reading that sounds or
+        is paused gives the sound up and keeps its place, and `go_on` goes on with it, during the word or after it. A
+        word tried out while another one sounds replaces it."""
+        with self._control:
+            if self._down:
+                return
+            current = self._current
+            if self._active(current) and not current.trial:
+                self._keep(current)
+            self._begin(list(segments), speed, dict(self._voices), trial=True)
 
     def stop(self) -> None:
         with self._control:
+            self._kept = None
             reading = self._current
             if reading is None or reading.finished:
-                return
+                return  # at most a kept reading, which had no thread and no sound to cut
             self._cancel(reading)
             self._cancel_idle()  # a pause's idle time: the idle time counts from the stop
             self._arm_idle()
 
     def pause(self) -> None:
         """Cuts the sound and keeps the reading's place; the sound device is given back, as after a stop. Nothing when
-        nothing is being read or the reading is already paused. A reading left paused for the idle time is stopped."""
+        nothing is being read or the reading is already paused. A reading left paused for the idle time keeps its
+        place and gives its thread and the engine up."""
         with self._control:
             reading = self._current
             if not self._active(reading) or reading.paused:
@@ -124,8 +146,14 @@ class Reader:
 
     def go_on(self) -> None:
         """Goes on with a paused reading from the start of the segment the pause cut, or with the next segment when the
-        pause fell in the silence after one. Nothing when the reading is not paused."""
+        pause fell in the silence after one. A kept reading goes on the same way, in place of a tried word that is
+        still sounding, and synthesizes that segment again. Nothing when there is no reading to go on with."""
         with self._control:
+            kept, self._kept = self._kept, None
+            if kept is not None:
+                if not self._down:
+                    self._begin(kept.segments, kept.speed, kept.voices, trial=False)
+                return
             reading = self._current
             if not self._active(reading) or not reading.paused:
                 return
@@ -147,6 +175,7 @@ class Reader:
     def shutdown(self) -> None:
         with self._control:
             self._down = True
+            self._kept = None
             self._cancel_idle()
             reading = self._current
             if reading is not None and not reading.finished:
@@ -159,6 +188,24 @@ class Reader:
             self._engine.unload()
 
     # --- call with self._control held ---
+
+    def _begin(self, segments: list[Segment], speed: float, voices: dict[str, Voice], trial: bool) -> None:
+        """A reading of `segments` on a thread of its own, after cutting the one before it."""
+        self._cancel_idle()
+        previous = self._current
+        if previous is not None and not previous.finished:
+            self._cancel(previous)
+        reading = _Reading(previous, segments, speed, voices, trial)
+        self._current = reading
+        reading.thread = threading.Thread(target=self._run, args=(reading,), name="sloth-reading", daemon=True)
+        reading.thread.start()
+
+    def _keep(self, reading: _Reading) -> None:
+        """Keeps what `reading` has left to say, when nothing is kept already and something is left. The caller ends
+        its thread: the sound it had synthesized ahead goes with it."""
+        rest = reading.segments[reading.place:]
+        if self._kept is None and rest:
+            self._kept = _Kept(rest, reading.speed, reading.voices)
 
     def _cancel(self, reading: _Reading) -> None:
         reading.cancel.set()
@@ -201,8 +248,9 @@ class Reader:
             reading = self._current
             if self._active(reading):
                 if reading.paused:
-                    # Left paused for the idle time: stopped as a press would stop it, and the engine unloaded once
-                    # the reading's thread is done with it, instead of after another idle time.
+                    # Left paused for the idle time: its place is kept and its thread ended, and the engine is unloaded
+                    # once that thread is done with it, instead of after another idle time.
+                    self._keep(reading)
                     reading.left_paused = True
                     self._cancel(reading)
                 return
@@ -221,7 +269,7 @@ class Reader:
             if not self._active(self._current):
                 self._arm_idle()
 
-    def _run(self, reading: _Reading, segments: list[Segment], speed: float, voices: dict[str, Voice]) -> None:
+    def _run(self, reading: _Reading) -> None:
         error: Exception | None = None
         try:
             if reading.previous is not None and reading.previous.thread is not None:
@@ -229,7 +277,7 @@ class Reader:
             reading.previous = None
             if reading.cancel.is_set():
                 return
-            self._play_all(reading, segments, speed, voices)
+            self._play_all(reading)
         except Exception as caught:
             if not reading.cancel.is_set():
                 error = caught
@@ -244,12 +292,12 @@ class Reader:
             if error is not None:
                 self._on_error(error)
 
-    def _play_all(self, reading: _Reading, segments: list[Segment], speed: float, voices: dict[str, Voice]) -> None:
+    def _play_all(self, reading: _Reading) -> None:
         pieces: queue.Queue = queue.Queue(maxsize=AHEAD)
         halt = threading.Event()  # the consumer is gone: the producer must not wait for room
         producer = threading.Thread(
-            target=self._produce, args=(reading, halt, segments, speed, voices, pieces), name="sloth-synthesis",
-            daemon=True
+            target=self._produce, args=(reading, halt, reading.segments, reading.speed, reading.voices, pieces),
+            name="sloth-synthesis", daemon=True
         )
         producer.start()
         try:
@@ -268,6 +316,8 @@ class Reader:
                 segment, samples = item
                 if not self._sound(reading, lambda: self._player.play(samples), again=True):
                     return
+                with self._control:
+                    reading.place += 1  # its sound is whole: a reading cut from here on goes on with the next segment
                 if not self._sound(reading, lambda: self._player.silence(self._pauses[segment.pause]), again=False):
                     return
         finally:

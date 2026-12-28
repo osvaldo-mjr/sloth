@@ -366,7 +366,8 @@ def _start(tray) -> Callable[[], None]:
     show_pronunciations = windows.add(
         "pronunciations",
         lambda toplevel, scale: Window(toplevel, Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
-                                                        lambda segments: reader.start(segments, settings.speed)),
+                                                        # Tried out beside the reading, which keeps its place.
+                                                        lambda segments: reader.try_out(segments, settings.speed)),
                                        scale),
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
     # A program that copies the selection by itself answers nothing to the copy chord: both captures are told when
