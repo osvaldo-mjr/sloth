@@ -8,13 +8,13 @@ whose spoken forms are Portuguese spellings an English phonemizer would read as 
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from sloth.blocks import Block, Kind
 from sloth.speech.detect import languages_of
-from sloth.speech.pronounce import apply_pronunciations
+from sloth.speech.pronounce import pronouncer
 from sloth.speech.rules import clean
 
 
@@ -47,8 +47,9 @@ def segments_from_blocks(blocks: Sequence[Block], pronunciations: Mapping[str, s
                          english: bool = True) -> list[Segment]:
     """With `english` false every block is Portuguese and no language is told, as before English was read."""
     languages = _languages(blocks) if english else ["pt"] * len(blocks)
+    say = {"pt": pronouncer(pronunciations), "en": pronouncer({})}  # the table is read once, not once a sentence
     spoken = [(block, language, run) for block, language in zip(blocks, languages)
-              if (run := _block(block, pronunciations if language == "pt" else {}, language))]
+              if (run := _block(block, say[language], language))]
     segments: list[Segment] = []
     for index, (block, language, run) in enumerate(spoken):
         following = spoken[index + 1][0] if index + 1 < len(spoken) else None
@@ -81,14 +82,14 @@ def _after(block: Block, last_spoken: str, following: Block | None) -> Pause:
     return Pause.PARAGRAPH
 
 
-def _block(block: Block, pronunciations: Mapping[str, str], language: str) -> _Run:
+def _block(block: Block, say: Callable[[str], str], language: str) -> _Run:
+    """`say` is the pronunciation table as a function of a text (`pronouncer`)."""
     if block.kind is Kind.CODE:
         return [(CODE_BLOCK_WORDS[language], None)]
     if block.kind is Kind.ROW:
-        return _joined([_clauses(apply_pronunciations(clean(cell, language), pronunciations)) for cell in block.cells],
-                       Pause.CELL)
+        return _joined([_clauses(say(clean(cell, language))) for cell in block.cells], Pause.CELL)
     lines = [
-        _joined([_clauses(apply_pronunciations(sentence, pronunciations))
+        _joined([_clauses(say(sentence))
                  for sentence in _sentences(clean(line, language), language)], Pause.SENTENCE)
         for line in block.text.split("\n")
     ]

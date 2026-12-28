@@ -2,6 +2,7 @@
 applied to a sentence."""
 
 import time
+from importlib.resources import files
 from pathlib import Path
 
 from sloth.speech import prepare
@@ -62,6 +63,47 @@ def test_the_shipped_acronyms_are_said_only_in_capitals():
     table = builtin_pronunciations()
     assert apply_pronunciations("O CV, a CLI e o CI.", table) == "O c v, a ci elai e o ciai."
     assert apply_pronunciations("cv, cli, ci, Cli e Ci.", table) == "cv, cli, ci, Cli e Ci."
+
+
+def test_builtin_file_teaches_software_words_the_portuguese_voice_misreads():
+    table = builtin_pronunciations()
+    assert apply_pronunciations("O build do backend falhou no git: um bug no header do request.", table) == \
+        "O bild do béquend falhou no guit: um bâg no réder do ricuést."
+    assert apply_pronunciations("Abri uma issue, pedi review da feature e fiz o rebase antes do release.", table) == \
+        "Abri uma íchu, pedi riviú da fítchur e fiz o ribêiz antes do rilís."
+    assert apply_pronunciations("O README do VS Code cita o TypeScript e o Wi-Fi.", table) == \
+        "O rídmi do VS côud cita o táipscript e o uai fai."
+    assert apply_pronunciations("Builds, bugs, issues e threads.", table) == "bilds, bâgs, íchus e tréds."
+
+
+def test_builtin_file_leaves_portuguese_words_and_loans_the_voice_already_says_alone():
+    table = builtin_pronunciations()
+    text = "A data do time, o cache do site, o log do deploy e o push do commit."
+    assert apply_pronunciations(text, table) == text
+
+
+def test_acronyms_the_voice_reads_as_roman_numerals_are_spelled_out_only_in_capitals():
+    table = builtin_pronunciations()
+    assert apply_pronunciations("O arquivo MD, o time de ML, a IDE e os IDs.", table) == \
+        "O arquivo eme dê, o time de eme éle, a i dê é e os ai dis."
+    assert apply_pronunciations("md, ml, ide, ids, Md e Id.", table) == "md, ml, ide, ids, Md e Id."
+    assert apply_pronunciations("O século XX, o capítulo IV e Luís XIV.", table) == "O século XX, o capítulo IV e Luís XIV."
+
+
+def test_builtin_file_has_one_line_for_each_word():
+    source = files("sloth").joinpath("data", "pronuncias.txt").read_text(encoding="utf-8")
+    written = [line.split("=", 1)[0].strip() for line in source.splitlines()
+               if "=" in line and not line.lstrip().startswith("#")]
+    keys = [word_key(word) for word in written]
+    assert sorted(key for key in set(keys) if keys.count(key) > 1) == []
+    assert len(builtin_pronunciations()) == len(written)
+
+
+def test_a_written_form_with_a_hyphen_wins_over_the_word_it_starts_with():
+    table = {"pop": "estouro", "pop-up": "pópâp", "UP": "para cima"}
+    assert apply_pronunciations("O pop-up e o pop. Pop-ups, pops e pop-upx.", table) == \
+        "O pópâp e o estouro. pópâps, estouros e estouro-upx."
+    assert apply_pronunciations("UP, UPs, UPS e up.", table) == "para cima, para cimas, UPS e up."
 
 
 def test_ctrl_is_found_inside_a_shortcut():
