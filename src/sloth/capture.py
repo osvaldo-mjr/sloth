@@ -106,7 +106,7 @@ def capture_selection(clipboard=None, send_copy=None, wait: float = _WAIT, sleep
     # nothing from one that copied too late.
     took = _time_to_change(clipboard, before, wait, sleep)
     if took is None:
-        _log.info("no copy landed within %d ms: nothing was read", round(wait * 1000))
+        _log.info("no copy landed within %d ms", round(wait * 1000))  # what is read then, if anything, is said below
     else:
         _log.info("the copy landed after %d ms", round(took * 1000))
     if took is None:
