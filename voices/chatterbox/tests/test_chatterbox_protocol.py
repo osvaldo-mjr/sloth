@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The conversation with Sloth, held with fake voices: what is answered, and that no text gets out by way of an error."""
+"""The conversation with Sloth, held with fake voices: what is answered, and that no error carries a text out with it."""
 
 import io
 import json
