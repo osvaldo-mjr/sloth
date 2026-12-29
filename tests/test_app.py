@@ -105,6 +105,15 @@ def test_selection_is_prepared_recorded_and_read_at_the_set_speed():
     assert rig.records == [(rig.captured, segments)] and not rig.beeps
 
 
+def test_what_adapts_the_segments_is_applied_before_they_are_recorded_and_read():
+    rig = Rig(captured=Captured(None, "Um. Dois."))
+    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
+                  rig.saved.append, adapt=lambda segments: segments[1:], **NO_WINDOW)
+    rig.app.on_hotkey()
+    (_, segments, _speed), = rig.reader.calls
+    assert [s.text for s in segments] == ["Dois."] and rig.records == [(rig.captured, segments)]
+
+
 def test_pronunciation_table_is_applied():
     rig = Rig(captured=Captured(None, "Mais RAM."))
     rig.app.on_hotkey()

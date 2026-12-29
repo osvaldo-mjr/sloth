@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -159,6 +160,7 @@ class App:
         *,
         capture_word: Callable[[], Captured | None],  # the capture of the pronunciation shortcut, waiting for its keys
         open_pronunciations: Callable[[str | None], None],  # the window, on a word, on "", or as the tray opens it
+        adapt: Callable[[list[Segment]], list[Segment]] = lambda segments: segments,  # to the voice that reads them
     ) -> None:
         self.settings = settings
         self._reader = reader
@@ -170,6 +172,7 @@ class App:
         self._save = save
         self._capture_word = capture_word
         self._open_pronunciations = open_pronunciations
+        self._adapt = adapt
         self._press = threading.Lock()  # one press of any shortcut is decided at a time, from the stop to the start
 
     def on_hotkey(self) -> None:
@@ -182,8 +185,8 @@ class App:
                 if captured is None:
                     self._beep()
                     return
-                segments = prepare(captured.html, captured.text, self._pronunciations(),
-                                   english=bool(self.settings.english_voice))
+                segments = self._adapt(prepare(captured.html, captured.text, self._pronunciations(),
+                                               english=bool(self.settings.english_voice)))
             except Exception as error:
                 # Traced without the message: an error raised while preparing may quote the text.
                 _log.error("the selection could not be captured or prepared\n%s", logfile.trace(error))
@@ -311,7 +314,7 @@ def main() -> int:
     from sloth.tray import Tray
     from sloth.win import instance
 
-    if not instance.acquire():
+    if not instance.acquire(paths.instance_name()):
         _log.info("another copy of Sloth is already running; this one ends")
         return 0
     tray = Tray()
@@ -325,14 +328,13 @@ def _start(tray) -> Callable[[], None]:
     from sloth.config import load_settings, save_setting, write_defaults
     from sloth.last_copy import LastCopy
     from sloth.last_reading import drop_if_not_kept, write_last_reading
-    from sloth.models import voice_files
     from sloth.pronunciation_screen import Screen
     from sloth.pronunciation_window import Window
     from sloth.shortcuts import Shortcuts
     from sloth.shortcuts_screen import ShortcutsScreen
     from sloth.shortcuts_window import ShortcutsWindow
     from sloth.tray import menu_entries, open_last_reading, open_pronunciations, open_settings
-    from sloth.voice.engine import KokoroEngine
+    from sloth.trial import voice_and_start
     from sloth.voice.player import Player
     from sloth.voice.reader import Reader
     from sloth.win import clipboard, startup
@@ -354,8 +356,7 @@ def _start(tray) -> Callable[[], None]:
     except OSError:
         _log.warning("the old last reading could not be deleted", exc_info=True)
 
-    model, voices = voice_files(paths.models_dir())
-    engine = KokoroEngine(model, voices)
+    engine, adapt = voice_and_start(os.environ)
     beep = ShortTone(Player)  # its own player each time, so it never cuts or waits for a reading
     reader_holder: list[App] = []
     reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60, reading_voices(settings),
@@ -379,7 +380,7 @@ def _start(tray) -> Callable[[], None]:
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current, name: save_setting(config_path, current, name),
               capture_word=capture_for(settings, "pronunciation_hotkey", capture),
-              open_pronunciations=show_pronunciations)
+              open_pronunciations=show_pronunciations, adapt=adapt)
     reader_holder.append(app)
     shortcuts = Shortcuts(settings, HotkeyListener, {"hotkey": app.on_hotkey,
                                                      "pronunciation_hotkey": app.on_pronunciation_hotkey,
