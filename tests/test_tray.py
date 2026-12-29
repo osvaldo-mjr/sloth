@@ -3,16 +3,18 @@
 import pytest
 
 from sloth import texts
-from sloth.config import Settings
-from sloth.tray import SPEEDS, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations, open_settings
+from sloth.config import CHATTERBOX, KOKORO, Settings
+from sloth.tray import (SPEEDS, MenuEntry, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations,
+                        open_settings, pystray_items, refreshed_when_opened)
 
 
 def build(settings=None, voices=("pf_dora", "pm_alex"), english_voices=("af_heart", "bf_emma"), startup_on=False,
-          calls=None):
+          calls=None, engine=KOKORO, installed=False):
     calls = calls if calls is not None else []
     entries = menu_entries(
-        settings or Settings(), list(voices), list(english_voices), startup_on,
+        settings or Settings(), list(voices), list(english_voices), engine, installed, startup_on,
         lambda s: calls.append(("speed", s)), lambda v: calls.append(("voice", v)),
+        lambda: calls.append("chatterbox"),
         lambda v: calls.append(("english voice", v)),
         lambda: calls.append("pron"), lambda: calls.append("keys"), lambda: calls.append("last"),
         lambda: calls.append("startup"), lambda: calls.append("quit"),
@@ -87,6 +89,27 @@ def test_with_no_english_voices_listed_none_is_still_offered():
     entries, _ = build(english_voices=())
     (only,) = entries[2].children
     assert only.label == texts.MENU_NO_ENGLISH_VOICE and only.action is not None and only.checked is False
+
+
+def test_the_second_voice_is_offered_after_kokoros_only_when_it_is_installed():
+    assert [v.label for v in build()[0][1].children] == ["pf_dora", "pm_alex"]
+    entries, calls = build(installed=True)
+    assert [(v.label, v.checked) for v in entries[1].children] == [
+        ("pf_dora", True), ("pm_alex", False), (texts.MENU_CHATTERBOX, False)]
+    entries[1].children[2].action()
+    assert calls == ["chatterbox"]
+
+
+def test_with_the_second_voice_in_use_it_alone_is_marked_and_it_reads_english_itself():
+    entries, _ = build(engine=CHATTERBOX, installed=True)
+    assert [v.checked for v in entries[1].children] == [False, False, True]
+    (only,) = entries[2].children
+    assert (only.label, only.action, only.checked) == (texts.MENU_CHATTERBOX_READS_ENGLISH, None, None)
+
+
+def test_while_kokoro_stands_in_for_the_second_voice_the_voice_that_reads_is_the_one_marked():
+    entries, _ = build(Settings(engine=CHATTERBOX), engine=KOKORO)
+    assert [v.checked for v in entries[1].children] == [True, False] and len(entries[2].children) == 3
 
 
 def test_startup_mark_follows_the_registry_and_each_entry_calls_its_action():
@@ -165,6 +188,49 @@ def test_last_reading_opens_when_it_exists_and_says_so_when_it_does_not(tmp_path
     path.write_text("x", encoding="utf-8")
     open_last_reading(path, notices.append, opened.append)
     assert opened == [str(path)]
+
+
+def test_a_submenu_of_one_line_that_cannot_be_pressed_still_opens_to_show_it():
+    entries = [MenuEntry("English", children=(MenuEntry("reads it itself"),)), MenuEntry("Quit", lambda: None)]
+    parent, quit_ = pystray_items(entries)
+    (line,) = parent.submenu.items
+    assert parent.enabled and line.text == "reads it itself" and not line.enabled and quit_.enabled
+
+
+def test_the_menu_is_built_again_when_it_is_about_to_open():
+    import pystray
+
+    class Base:
+        def __init__(self):
+            self.log = []
+
+        def update_menu(self):
+            self.log.append("built")
+
+        def _on_notify(self, wparam, lparam):
+            self.log.append("shown")
+
+    icon = refreshed_when_opened(Base)()
+    icon._on_notify(0, 0x0205)  # WM_RBUTTONUP: what opens it
+    assert icon.log == ["built", "shown"]
+    icon._on_notify(0, 0x0200)  # WM_MOUSEMOVE
+    assert icon.log == ["built", "shown", "shown"]
+    assert callable(pystray.Icon._on_notify)  # what it stands on in the library is still there
+
+
+def test_a_menu_that_cannot_be_built_again_does_not_end_the_icon():
+    class Base:
+        shown = False
+
+        def update_menu(self):
+            raise OSError("no folder")
+
+        def _on_notify(self, wparam, lparam):
+            self.shown = True
+
+    icon = refreshed_when_opened(Base)()
+    icon._on_notify(0, 0x0205)
+    assert icon.shown
 
 
 def test_notices_before_the_icon_are_kept_and_the_icon_is_drawn():

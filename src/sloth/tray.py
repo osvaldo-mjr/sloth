@@ -9,14 +9,15 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from sloth import texts
-from sloth.config import Settings
+from sloth.config import CHATTERBOX, KOKORO, Settings
 
 _log = logging.getLogger(__name__)
+_RIGHT_BUTTON_UP = 0x0205  # the message the icon opens its menu on
 SPEEDS = tuple(round(1.0 + step / 10, 1) for step in range(11))
 
 
@@ -34,11 +35,14 @@ def speed_label(speed: float) -> str:
 
 def menu_entries(
     settings: Settings,
-    voices: list[str],  # the Portuguese voices
-    english_voices: list[str],
+    voices: list[str],  # Kokoro's Portuguese voices
+    english_voices: list[str],  # and its English ones
+    engine: str,  # the engine in use, which is not the setting's when that one is not installed
+    chatterbox_installed: bool,
     startup_on: bool,
     set_speed: Callable[[float], None],
-    set_voice: Callable[[str], None],
+    set_voice: Callable[[str], None],  # one of Kokoro's
+    set_chatterbox: Callable[[], None],
     set_english_voice: Callable[[str], None],  # "" turns English reading off
     open_pronunciations: Callable[[], None],
     open_shortcuts: Callable[[], None],
@@ -50,11 +54,16 @@ def menu_entries(
     speeds = tuple(
         MenuEntry(speed_label(s), (lambda s=s: set_speed(s)), checked=abs(settings.speed - s) < 0.005) for s in SPEEDS
     )
-    names = tuple(MenuEntry(v, (lambda v=v: set_voice(v)), checked=v == settings.voice) for v in voices)
+    names = tuple(MenuEntry(v, (lambda v=v: set_voice(v)), checked=engine == KOKORO and v == settings.voice)
+                  for v in voices)
+    if chatterbox_installed:
+        names += (MenuEntry(texts.MENU_CHATTERBOX, set_chatterbox, checked=engine == CHATTERBOX),)
     english = (MenuEntry(texts.MENU_NO_ENGLISH_VOICE, lambda: set_english_voice(""),
                          checked=settings.english_voice == ""),
                *(MenuEntry(v, (lambda v=v: set_english_voice(v)), checked=v == settings.english_voice)
                  for v in english_voices))
+    if engine == CHATTERBOX:
+        english = (MenuEntry(texts.MENU_CHATTERBOX_READS_ENGLISH),)
     return [
         MenuEntry(texts.MENU_SPEED, children=speeds),
         MenuEntry(texts.MENU_VOICE, children=names or (MenuEntry(texts.MENU_NO_VOICES),)),
@@ -122,6 +131,48 @@ def draw_icon(size: int = 64):
     return image
 
 
+def pystray_items(entries: Sequence[MenuEntry]) -> Iterator:
+    """The entries as the tray library's own. A submenu always opens, even when its one line cannot be pressed: that
+    line is there to be read."""
+    import pystray
+
+    for entry in entries:
+        if entry.children is not None:
+            yield pystray.MenuItem(entry.label, pystray.Menu(lambda e=entry: pystray_items(e.children)))
+        else:
+            yield pystray.MenuItem(entry.label, _runner(entry.action),
+                                   checked=(lambda item, e=entry: e.checked) if entry.checked is not None else None,
+                                   enabled=entry.action is not None)
+
+
+def _runner(action: Callable[[], None] | None):
+    def run(icon=None, item=None) -> None:
+        if action is None:
+            return
+        try:
+            action()
+        except Exception:
+            _log.exception("a menu action failed")
+
+    return run
+
+
+def refreshed_when_opened(icon_class):
+    """The library's icon with its menu built again when it is about to open. By itself the library builds it at the
+    start and after each choice, so what changed in between (a voice just installed) would not be there."""
+
+    class Refreshed(icon_class):
+        def _on_notify(self, wparam, lparam):
+            if lparam == _RIGHT_BUTTON_UP:
+                try:
+                    self.update_menu()
+                except Exception:
+                    _log.warning("the menu could not be built again", exc_info=True)
+            return super()._on_notify(wparam, lparam)
+
+    return Refreshed
+
+
 class Tray:
     """The icon on the main thread. Notices raised before it is up are kept and shown once it is."""
 
@@ -154,18 +205,8 @@ class Tray:
     def run(self) -> None:
         import pystray
 
-        def convert(entries: list[MenuEntry]):
-            for entry in entries:
-                if entry.children is not None:
-                    yield pystray.MenuItem(entry.label, pystray.Menu(lambda e=entry: convert(list(e.children))),
-                                           enabled=any(c.action for c in entry.children))
-                else:
-                    yield pystray.MenuItem(entry.label, self._runner(entry.action), checked=(lambda item, e=entry: e.checked)
-                                           if entry.checked is not None else None,
-                                           enabled=entry.action is not None)
-
-        menu = pystray.Menu(lambda: convert(self._menu_source()))
-        icon = pystray.Icon("Sloth", draw_icon(), texts.TITLE, menu)
+        menu = pystray.Menu(lambda: pystray_items(self._menu_source()))
+        icon = refreshed_when_opened(pystray.Icon)("Sloth", draw_icon(), texts.TITLE, menu)
 
         def ready(icon) -> None:
             icon.visible = True
@@ -176,15 +217,3 @@ class Tray:
                 self.notify(message)
 
         icon.run(setup=ready)
-
-    @staticmethod
-    def _runner(action: Callable[[], None] | None):
-        def run(icon=None, item=None) -> None:
-            if action is None:
-                return
-            try:
-                action()
-            except Exception:
-                _log.exception("a menu action failed")
-
-        return run

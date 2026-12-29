@@ -1,12 +1,12 @@
 """The wiring of the program and the decision a press of each shortcut takes: for the reading's, stop, or capture,
 prepare and read; for the pronunciation shortcut's, capture the selected word and open the pronunciations window on
-it; for the pause shortcut's, pause the reading or go on with it."""
+it; for the pause shortcut's, pause the reading or go on with it. Also the change of the voice that reads, which no
+press falls in the middle of."""
 
 from __future__ import annotations
 
 import functools
 import logging
-import os
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -16,12 +16,14 @@ import numpy as np
 
 from sloth import logfile, paths, texts
 from sloth.capture import Captured
-from sloth.config import Settings
+from sloth.config import CHATTERBOX, KOKORO, Settings
 from sloth.speech import prepare
 from sloth.speech.pronounce import builtin_pronunciations, merge_pronunciations, parse_pronunciations
 from sloth.speech.segments import Segment
-from sloth.voice.engine import SAMPLE_RATE, ModelMissing, is_card_failure
-from sloth.voice.voices import ENGLISH_INITIALS, PORTUGUESE_INITIALS, Voice, voices_for
+from sloth.voice import choice
+from sloth.voice.engine import SAMPLE_RATE, Engine, ModelMissing, is_card_failure
+from sloth.voice.voices import ENGLISH_INITIALS, PORTUGUESE_INITIALS
+from sloth.voice.worker_engine import WorkerFailed
 
 _log = logging.getLogger(__name__)
 _LONGEST_WORD = 40  # characters: a selection longer than this is not a word to teach
@@ -78,6 +80,8 @@ def describe_error(error: BaseException) -> str:
         return texts.NO_GPU
     if isinstance(error, ModelMissing):
         return texts.MODEL_MISSING
+    if isinstance(error, WorkerFailed):
+        return texts.CHATTERBOX_FAILED
     if _from_package(error, "sounddevice"):
         return texts.NO_SOUND
     return texts.READING_FAILED
@@ -133,11 +137,6 @@ def selected_word(captured: Captured | None) -> str | None:
     return word
 
 
-def reading_voices(settings: Settings) -> dict[str, Voice]:
-    """The voice of each segment language, as the settings hold them now."""
-    return voices_for(settings.voice, settings.language, settings.english_voice)
-
-
 def startup_enabled(enabled: Callable[[], bool]) -> bool:
     try:
         return enabled()
@@ -160,7 +159,9 @@ class App:
         *,
         capture_word: Callable[[], Captured | None],  # the capture of the pronunciation shortcut, waiting for its keys
         open_pronunciations: Callable[[str | None], None],  # the window, on a word, on "", or as the tray opens it
-        adapt: Callable[[list[Segment]], list[Segment]] = lambda segments: segments,  # to the voice that reads them
+        engine: str = KOKORO,  # the name of the engine the reader was given
+        make_engine: Callable[[str], Engine] = choice.make_engine,
+        installed: Callable[[], bool] = choice.chatterbox_installed,
     ) -> None:
         self.settings = settings
         self._reader = reader
@@ -172,8 +173,11 @@ class App:
         self._save = save
         self._capture_word = capture_word
         self._open_pronunciations = open_pronunciations
-        self._adapt = adapt
-        self._press = threading.Lock()  # one press of any shortcut is decided at a time, from the stop to the start
+        self.engine = engine  # the one in use: not the setting's when that one is not installed
+        self._make_engine = make_engine
+        self._installed = installed
+        # One press of any shortcut is decided at a time, from the stop to the start, and so is a change of voice.
+        self._press = threading.Lock()
 
     def on_hotkey(self) -> None:
         with self._press:
@@ -185,8 +189,9 @@ class App:
                 if captured is None:
                     self._beep()
                     return
-                segments = self._adapt(prepare(captured.html, captured.text, self._pronunciations(),
-                                               english=bool(self.settings.english_voice)))
+                segments = prepare(captured.html, captured.text, self._pronunciations(),
+                                   english=choice.detects_english(self.engine, self.settings))
+                segments = choice.adapted(self.engine, segments, self.settings)
             except Exception as error:
                 # Traced without the message: an error raised while preparing may quote the text.
                 _log.error("the selection could not be captured or prepared\n%s", logfile.trace(error))
@@ -200,7 +205,19 @@ class App:
                     self._record(captured, segments)
                 except Exception as error:
                     _log.warning("the last reading could not be written\n%s", logfile.trace(error))
+            self._say_when_loading()
             self._reader.start(segments, self.settings.speed)
+
+    def try_out(self, segments: Sequence[Segment]) -> None:
+        """Says a word from the pronunciations window beside the reading, which keeps its place."""
+        with self._press:
+            self._say_when_loading()
+            self._reader.try_out(choice.adapted(self.engine, list(segments), self.settings), self.settings.speed)
+
+    def _say_when_loading(self) -> None:
+        """Said before something is read with a voice that takes long to load and is not ready."""
+        if self.engine == CHATTERBOX and not self._reader.engine_loaded:
+            self._say(texts.CHATTERBOX_LOADING)
 
     def on_pronunciation_hotkey(self) -> None:
         """The selected word captured and the pronunciations window opened on it. A reading in progress goes on;
@@ -224,6 +241,7 @@ class App:
         notice. Nothing is captured, so the keys need not be let go first."""
         with self._press:
             if self._reader.paused:
+                self._say_when_loading()  # a reading left paused for the idle time gave the voice up
                 self._reader.go_on()
             elif self._reader.reading:
                 self._reader.pause()
@@ -239,14 +257,39 @@ class App:
         self._persist("speed")
 
     def set_voice(self, voice: str) -> None:
-        self.settings.voice = voice
-        self._reader.set_voices(reading_voices(self.settings))
-        self._persist("voice")
+        """`voice`, one of Kokoro's, reads Portuguese from the next reading, with Kokoro whatever read before."""
+        with self._press:
+            self.settings.voice = voice
+            self._use(KOKORO)
+            self._reader.set_voices(choice.reading_voices(self.engine, self.settings))
+            self._persist("voice")
+
+    def set_engine(self, name: str) -> None:
+        """The engine `name` reads from now on. The change stops the reading, and the new engine loads in the
+        background."""
+        with self._press:
+            if name == CHATTERBOX != self.engine and not self._installed():  # removed since the menu was built
+                self._say(texts.CHATTERBOX_NOT_INSTALLED)
+                return
+            self._use(name)
+
+    def _use(self, name: str) -> None:
+        """With the press held."""
+        if self.engine != name:
+            self._reader.set_engine(self._make_engine(name), choice.idle_seconds(name, self.settings))
+            self.engine = name
+            self._reader.set_voices(choice.reading_voices(name, self.settings))
+            self._reader.warm_up()
+            if name == CHATTERBOX:
+                self._say(texts.CHATTERBOX_CHOSEN)
+        if self.settings.engine != name:
+            self.settings.engine = name
+            self._persist("engine")
 
     def set_english_voice(self, voice: str) -> None:
         """`voice` reads English from the next reading; "" reads everything with the Portuguese voice."""
         self.settings.english_voice = voice
-        self._reader.set_voices(reading_voices(self.settings))
+        self._reader.set_voices(choice.reading_voices(self.engine, self.settings))
         self._persist("english_voice")
 
     def _persist(self, name: str) -> None:
@@ -334,7 +377,6 @@ def _start(tray) -> Callable[[], None]:
     from sloth.shortcuts_screen import ShortcutsScreen
     from sloth.shortcuts_window import ShortcutsWindow
     from sloth.tray import menu_entries, open_last_reading, open_pronunciations, open_settings
-    from sloth.trial import voice_and_start
     from sloth.voice.player import Player
     from sloth.voice.reader import Reader
     from sloth.win import clipboard, startup
@@ -356,19 +398,25 @@ def _start(tray) -> Callable[[], None]:
     except OSError:
         _log.warning("the old last reading could not be deleted", exc_info=True)
 
-    engine, adapt = voice_and_start(os.environ, settings)
+    kokoro = choice.make_engine(KOKORO)  # kept while Chatterbox reads too: the menu lists its voices
+    engine = choice.engine_at_start(settings)
+    if engine != settings.engine:
+        tray.notify(texts.CHATTERBOX_NOT_INSTALLED)
+
+    def make_engine(name: str) -> Engine:
+        return kokoro if name == KOKORO else choice.make_engine(name)
+
     beep = ShortTone(Player)  # its own player each time, so it never cuts or waits for a reading
     reader_holder: list[App] = []
-    reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60, reading_voices(settings),
-                    on_error=lambda error: reader_holder[0].on_error(error))
+    reader = Reader(make_engine(engine), Player(), settings.pauses_ms, choice.idle_seconds(engine, settings),
+                    choice.reading_voices(engine, settings), on_error=lambda error: reader_holder[0].on_error(error))
 
     table = PronunciationTable(paths.pronunciations_file(), tray.notify)
     windows = WindowThread()
     show_pronunciations = windows.add(
         "pronunciations",
         lambda toplevel, scale: Window(toplevel, Screen(paths.pronunciations_file(), builtin_pronunciations(), table,
-                                                        # Tried out beside the reading, which keeps its place.
-                                                        lambda segments: reader.try_out(segments, settings.speed)),
+                                                        lambda segments: reader_holder[0].try_out(segments)),
                                        scale),
         lambda: open_pronunciations(paths.pronunciations_file(), tray.notify))  # when the window cannot be made
     # A program that copies the selection by itself answers nothing to the copy chord: both captures are told when
@@ -380,7 +428,7 @@ def _start(tray) -> Callable[[], None]:
               lambda captured, segments: write_last_reading(paths.last_reading_file(), captured, segments),
               lambda current, name: save_setting(config_path, current, name),
               capture_word=capture_for(settings, "pronunciation_hotkey", capture),
-              open_pronunciations=show_pronunciations, adapt=adapt)
+              open_pronunciations=show_pronunciations, engine=engine, make_engine=make_engine)
     reader_holder.append(app)
     shortcuts = Shortcuts(settings, HotkeyListener, {"hotkey": app.on_hotkey,
                                                      "pronunciation_hotkey": app.on_pronunciation_hotkey,
@@ -392,9 +440,10 @@ def _start(tray) -> Callable[[], None]:
             scale),
         lambda: open_settings(config_path, tray.notify))  # when the window cannot be made
     tray.set_menu(lambda: menu_entries(
-        settings, engine_voices(engine, PORTUGUESE_INITIALS), engine_voices(engine, ENGLISH_INITIALS),
+        settings, engine_voices(kokoro, PORTUGUESE_INITIALS), engine_voices(kokoro, ENGLISH_INITIALS),
+        app.engine, choice.chatterbox_installed(),
         startup_enabled(startup.enabled),
-        app.set_speed, app.set_voice, app.set_english_voice,
+        app.set_speed, app.set_voice, lambda: app.set_engine(CHATTERBOX), app.set_english_voice,
         show_pronunciations,
         show_shortcuts,
         lambda: open_last_reading(paths.last_reading_file(), tray.notify),

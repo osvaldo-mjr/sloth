@@ -12,9 +12,13 @@ from sloth import texts
 from sloth.app import (App, PronunciationTable, ShortTone, bound_capture, capture_for, describe_error, run,
                        startup_enabled)
 from sloth.capture import Captured
-from sloth.config import Settings
+from sloth.config import CHATTERBOX, KOKORO, Settings
+from sloth.speech.pacing import paced
+from sloth.speech.segments import Pause, Segment
+from sloth.voice import choice
 from sloth.voice.engine import GpuUnavailable, ModelMissing
 from sloth.voice.voices import voices_for
+from sloth.voice.worker_engine import WorkerFailed
 
 
 class FakeReader:
@@ -23,6 +27,7 @@ class FakeReader:
         self.paused = False
         self.calls = []
         self.voices = None
+        self.engine_loaded = True
 
     def start(self, segments, speed):
         self.calls.append(("start", list(segments), speed))
@@ -40,8 +45,18 @@ class FakeReader:
         self.calls.append(("go on",))
         self.paused = False
 
+    def try_out(self, segments, speed):
+        self.calls.append(("try out", list(segments), speed))
+
     def set_voices(self, voices):
         self.voices = voices
+
+    def set_engine(self, engine, idle_seconds):
+        self.calls.append(("engine", engine, idle_seconds))
+        self.reading = self.paused = self.engine_loaded = False
+
+    def warm_up(self):
+        self.calls.append(("warm up",))
 
 
 NO_WINDOW = {"capture_word": lambda: None, "open_pronunciations": lambda word: None}
@@ -49,7 +64,7 @@ NO_WINDOW = {"capture_word": lambda: None, "open_pronunciations": lambda word: N
 
 class Rig:
     def __init__(self, captured=Captured(None, "Olá mundo."), settings=None, capture_delay=0.0, record_error=None,
-                 word=Captured(None, "GitHub")):
+                 word=Captured(None, "GitHub"), engine=KOKORO, installed=True):
         self.settings = settings or Settings()
         self.reader = FakeReader()
         self.captured = captured
@@ -58,10 +73,12 @@ class Rig:
         self.word = word  # what the pronunciation shortcut's capture finds
         self.notices, self.beeps, self.records, self.saved, self.opened = [], [], [], [], []
         self.table = {"RAM": "ram"}
+        self.installed = installed
         self.app = App(self.settings, self.reader, self.capture, lambda: self.table, self.notices.append,
                        lambda: self.beeps.append(1), self.record,
                        lambda current, name: self.saved.append((current, name)),
-                       capture_word=self.capture_word, open_pronunciations=self.opened.append)
+                       capture_word=self.capture_word, open_pronunciations=self.opened.append,
+                       engine=engine, make_engine=lambda name: f"a new {name}", installed=lambda: self.installed)
 
     def capture(self):
         time.sleep(self.capture_delay)
@@ -105,13 +122,17 @@ def test_selection_is_prepared_recorded_and_read_at_the_set_speed():
     assert rig.records == [(rig.captured, segments)] and not rig.beeps
 
 
-def test_what_adapts_the_segments_is_applied_before_they_are_recorded_and_read():
-    rig = Rig(captured=Captured(None, "Um. Dois."))
-    rig.app = App(rig.settings, rig.reader, rig.capture, lambda: {}, rig.notices.append, lambda: None, rig.record,
-                  rig.saved.append, adapt=lambda segments: segments[1:], **NO_WINDOW)
-    rig.app.on_hotkey()
-    (_, segments, _speed), = rig.reader.calls
-    assert [s.text for s in segments] == ["Dois."] and rig.records == [(rig.captured, segments)]
+LONG = "palavra simples outra coisa normal texto corrido " * 3 + "fim."
+
+
+def test_a_reading_is_cut_to_the_second_voices_pace_before_it_is_recorded_and_read_and_not_for_kokoro():
+    for engine in (KOKORO, CHATTERBOX):
+        rig = Rig(captured=Captured(None, LONG), settings=Settings(speed=1.5), engine=engine)
+        rig.app.on_hotkey()
+        (_, segments, _speed), = rig.reader.calls
+        whole = [Segment(LONG, Pause.END)]
+        assert segments == (whole if engine == KOKORO else paced(whole, 1.5, rig.settings.pauses_ms))
+        assert (len(segments) == 1) == (engine == KOKORO) and rig.records == [(rig.captured, segments)]
 
 
 def test_pronunciation_table_is_applied():
@@ -183,6 +204,117 @@ def test_after_choosing_none_the_next_press_prepares_everything_as_portuguese():
     rig.app.on_hotkey()
     assert [(s.text, s.language) for s in rig.reader.calls[0][1]] == [
         ("It costs 9000 dólares and the file is in the folder.", "pt")]
+
+
+# The engine: chosen in the tray, and what is said while the second voice loads.
+
+def test_choosing_the_second_voice_changes_the_engine_saves_it_alone_loads_it_and_says_so_once():
+    rig = Rig()
+    rig.reader.reading = True
+    rig.app.set_engine(CHATTERBOX)
+    assert rig.reader.calls == [("engine", "a new chatterbox", 1800), ("warm up",)]
+    assert rig.reader.voices == choice.reading_voices(CHATTERBOX, rig.settings)
+    assert rig.settings.engine == CHATTERBOX and rig.settings.voice == "pf_dora" and rig.app.engine == CHATTERBOX
+    assert rig.saved == [(rig.settings, "engine")] and rig.notices == [texts.CHATTERBOX_CHOSEN]
+    rig.app.set_engine(CHATTERBOX)  # already in use
+    assert len(rig.reader.calls) == 2 and len(rig.saved) == 1 and len(rig.notices) == 1
+
+
+def test_choosing_a_kokoro_voice_goes_back_to_kokoro_and_says_nothing():
+    rig = Rig(settings=Settings(engine=CHATTERBOX), engine=CHATTERBOX)
+    rig.app.set_voice("pm_alex")
+    assert rig.reader.calls == [("engine", "a new kokoro", 300), ("warm up",)]
+    assert rig.reader.voices == voices_for("pm_alex", "pt-br", "af_heart")
+    assert rig.settings.engine == KOKORO and rig.settings.voice == "pm_alex" and rig.app.engine == KOKORO
+    assert sorted(name for _, name in rig.saved) == ["engine", "voice"] and rig.notices == []
+
+
+def test_a_voice_chosen_while_kokoro_stands_in_for_the_second_voice_makes_kokoro_the_setting():
+    rig = Rig(settings=Settings(engine=CHATTERBOX), engine=KOKORO)
+    rig.app.set_voice("pm_alex")
+    assert rig.settings.engine == KOKORO and sorted(name for _, name in rig.saved) == ["engine", "voice"]
+    assert rig.reader.calls == []  # Kokoro was reading already
+
+
+def test_the_second_voice_chosen_after_it_was_removed_changes_nothing_and_says_so():
+    rig = Rig(installed=False)
+    rig.app.set_engine(CHATTERBOX)
+    assert rig.reader.calls == [] and rig.saved == [] and rig.settings.engine == rig.app.engine == KOKORO
+    assert rig.notices == [texts.CHATTERBOX_NOT_INSTALLED]
+
+
+def test_a_reading_asked_for_while_the_second_voice_is_not_loaded_says_it_is_loading_and_starts():
+    rig = Rig(engine=CHATTERBOX)
+    rig.reader.engine_loaded = False
+    rig.app.on_hotkey()
+    assert rig.notices == [texts.CHATTERBOX_LOADING] and [c[0] for c in rig.reader.calls] == ["start"]
+    rig.app.on_hotkey()  # the stop
+    assert len(rig.notices) == 1
+    rig.reader.engine_loaded = True
+    rig.app.on_hotkey()
+    assert len(rig.notices) == 1
+
+
+def test_nothing_is_said_when_nothing_will_be_read_nor_ever_with_kokoro():
+    for rig in (Rig(captured=None, engine=CHATTERBOX), Rig(captured=Captured(None, "✅"), engine=CHATTERBOX), Rig()):
+        rig.reader.engine_loaded = False
+        rig.app.on_hotkey()
+        assert rig.notices == []
+
+
+def test_a_word_tried_out_is_adapted_to_the_engine_and_says_when_the_second_voice_is_loading():
+    word = [Segment("GitHub", Pause.END)]
+    kokoro = Rig()
+    kokoro.reader.engine_loaded = False
+    kokoro.app.try_out(word)
+    assert kokoro.reader.calls == [("try out", word, 1.3)] and kokoro.notices == []
+    rig = Rig(engine=CHATTERBOX)
+    rig.reader.engine_loaded = False
+    rig.app.try_out([Segment(LONG, Pause.END)])
+    assert rig.reader.calls == [("try out", paced([Segment(LONG, Pause.END)], 1.3, rig.settings.pauses_ms), 1.3)]
+    assert rig.notices == [texts.CHATTERBOX_LOADING]
+
+
+def test_going_on_with_a_reading_whose_voice_was_unloaded_meanwhile_says_it_is_loading():
+    rig = Rig(engine=CHATTERBOX)
+    rig.app.on_hotkey()
+    rig.app.on_pause_hotkey()
+    rig.reader.engine_loaded = False  # left paused for the idle time
+    assert rig.notices == []
+    rig.app.on_pause_hotkey()
+    assert rig.notices == [texts.CHATTERBOX_LOADING] and rig.reader.calls[-1] == ("go on",)
+
+
+def test_with_the_second_voice_english_is_told_apart_even_when_kokoro_reads_none():
+    rig = Rig(captured=Captured(None, ENGLISH), settings=Settings(english_voice=""), engine=CHATTERBOX)
+    rig.app.on_hotkey()
+    assert {s.language for s in rig.reader.calls[0][1]} == {"en"}
+
+
+def test_no_reading_nor_tried_word_starts_in_the_middle_of_a_change_of_engine():
+    rig = Rig()
+    changing, finish = threading.Event(), threading.Event()
+    set_engine = rig.reader.set_engine
+
+    def slow(*args):
+        changing.set()
+        finish.wait(5)
+        set_engine(*args)
+
+    rig.reader.set_engine = slow
+    threads = [threading.Thread(target=rig.app.set_engine, args=(CHATTERBOX,)),
+               threading.Thread(target=rig.app.on_hotkey),
+               threading.Thread(target=rig.app.try_out, args=([Segment("a", Pause.END)],))]
+    threads[0].start()
+    assert changing.wait(5)
+    for t in threads[1:]:
+        t.start()
+    time.sleep(0.1)
+    assert rig.reader.calls == []
+    finish.set()
+    for t in threads:
+        t.join(5)
+    assert [c[0] for c in rig.reader.calls][:2] == ["engine", "warm up"] and len(rig.reader.calls) == 4
 
 
 def test_a_failing_save_does_not_raise():
@@ -535,6 +667,7 @@ def test_each_reader_error_becomes_its_tray_message(monkeypatch):
     assert describe_error(ModelMissing("x")) == texts.MODEL_MISSING
     assert describe_error(PortAudioError("x")) == texts.NO_SOUND
     assert describe_error(InvalidArgument("cuda")) == "Não consegui usar a placa de vídeo"
+    assert describe_error(WorkerFailed("x")) == texts.CHATTERBOX_FAILED
     assert describe_error(ValueError("x")) == texts.READING_FAILED
 
 

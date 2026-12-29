@@ -1,7 +1,7 @@
 """Runs one reading at a time: synthesizes segments a few ahead of the sound, each with the voice of its own language,
 cuts it at once on stop or pause, goes on from the start of the segment a pause cut, unloads the engine after idle
-time, and changes it for another when told. A reading keeps its place, without its thread, while a word is tried out beside it and when it is left paused
-for the idle time: only a stop or a new reading ends it."""
+time, and changes it for another when told. A reading keeps its place, without its thread, while a word is tried out
+beside it and when it is left paused for the idle time: only a stop, a new reading or a change of engine ends it."""
 
 from __future__ import annotations
 
@@ -95,6 +95,12 @@ class Reader:
         with self._control:
             reading = self._current
             return (self._active(reading) and reading.paused) or self._kept is not None
+
+    @property
+    def engine_loaded(self) -> bool:
+        """False while the engine in use is not loaded or is still loading: a reading started now waits for it."""
+        with self._control:
+            return self._engine.loaded
 
     @staticmethod
     def _active(reading: _Reading | None) -> bool:

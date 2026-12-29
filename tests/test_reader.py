@@ -1101,6 +1101,14 @@ def test_a_warm_up_that_had_not_begun_to_load_leaves_the_replaced_engine_unloade
     reader.shutdown()
 
 
+def test_the_reader_says_whether_the_engine_in_use_is_loaded():
+    reader, engine, player = make()
+    assert reader.engine_loaded
+    reader.set_engine(unloaded(), 300.0)
+    assert not reader.engine_loaded
+    reader.shutdown()
+
+
 def test_a_reader_that_is_down_takes_no_other_engine():
     reader, engine, player = make()
     reader.shutdown()

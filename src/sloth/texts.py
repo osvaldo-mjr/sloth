@@ -36,6 +36,10 @@ SENTENCES: dict[str, Both] = {
     "MENU_STARTUP": Both(pt="Abrir com o Windows", en="Start with Windows"),
     "MENU_QUIT": Both(pt="Sair", en="Quit"),
     "MENU_NO_VOICES": Both(pt="Nenhuma voz disponível", en="No voices available"),
+    "MENU_CHATTERBOX": Both(pt="Chatterbox (mais natural, usa mais a placa de vídeo)",
+                            en="Chatterbox (more natural, heavier on the graphics card)"),
+    "MENU_CHATTERBOX_READS_ENGLISH": Both(pt="A Chatterbox lê o inglês ela mesma",
+                                          en="Chatterbox reads English itself"),
     "DECIMAL_MARK": Both(pt=",", en="."),  # in the speeds of the menu: 1,3 or 1.3
 
     # Notices (the tray icon's balloon)
@@ -43,6 +47,19 @@ SENTENCES: dict[str, Both] = {
     "NO_GPU": Both(pt="Não consegui usar a placa de vídeo", en="I could not use the graphics card"),
     "MODEL_MISSING": Both(pt="Faltam os arquivos da voz. Rode o instalador de novo.",
                           en="The voice files are missing. Run the installer again."),
+    "CHATTERBOX_CHOSEN": Both(pt="A voz Chatterbox está carregando. Leva de meio minuto a um minuto.",
+                              en="The Chatterbox voice is loading. It takes half a minute to a minute."),
+    "CHATTERBOX_LOADING": Both(
+        pt="A voz Chatterbox ainda está carregando. A leitura começa quando ela estiver pronta.",
+        en="The Chatterbox voice is still loading. The reading starts when it is ready."),
+    "CHATTERBOX_NOT_INSTALLED": Both(
+        pt="A voz Chatterbox não está instalada neste computador. Lendo com a outra voz.",
+        en="The Chatterbox voice is not installed on this computer. Reading with the other voice."),
+    "CHATTERBOX_FAILED": Both(
+        pt="A voz Chatterbox não funcionou. Ela precisa de uns 3 GB livres na placa de vídeo. Você pode escolher outra "
+           "voz no menu.",
+        en="The Chatterbox voice did not work. It needs about 3 GB of free video memory. You can choose another voice "
+           "in the menu."),
     "NO_SOUND": Both(pt="Não consegui usar o som do computador", en="I could not use the computer's sound"),
     "READING_FAILED": Both(pt="Não consegui ler este texto", en="I could not read this text"),
     # The three below send the person to MENU_SHORTCUTS; {hotkey} is written as people write it (`combos.shown`).
