@@ -180,6 +180,10 @@ SENTENCES: dict[str, Both] = {
     "MODELS_MISMATCH": Both(pt="O arquivo {name} chegou diferente do esperado e foi descartado.",
                             en="The file {name} did not arrive as expected and was discarded."),
 
+    # The check of the second voice (`python -m sloth.voice.chatterbox_check`, run by its installer)
+    "CHATTERBOX_PIECE_MISSING": Both(pt="Falta um arquivo da voz Chatterbox: {name}",
+                                     en="A file of the Chatterbox voice is missing: {name}"),
+
     # The owner's pronunciation file, created on first use. The example is the same in both: the table is read by the
     # Portuguese voice alone.
     "PRONUNCIATIONS_HEADER": Both(

@@ -24,21 +24,28 @@ def _python() -> Path:
     return paths.chatterbox_program_dir() / ".venv" / "Scripts" / "python.exe"
 
 
-def _worker() -> Path:
-    return paths.chatterbox_program_dir() / "worker.py"
-
-
 def _reference_clip() -> Path:
     """The recording whose voice it speaks with: the person's own when there is one, or the downloaded one."""
     own = paths.chatterbox_weights_dir() / "reference.wav"
     return own if own.is_file() else own.with_name("reference.flac")
 
 
+def program_command(script: str) -> list[str]:
+    """How one of the scripts of Chatterbox's program, `worker.py` or `check.py`, is started."""
+    return [str(_python()), str(paths.chatterbox_program_dir() / script),
+            "--weights", str(paths.chatterbox_weights_dir()), "--reference", str(_reference_clip())]
+
+
+def missing_pieces(script: str) -> list[Path]:
+    """The files `program_command(script)` names that are not there."""
+    return [path for path in (_python(), paths.chatterbox_program_dir() / script, _reference_clip())
+            if not path.is_file()]
+
+
 def chatterbox_installed() -> bool:
     """`ready` is written by the voice's own check once it has spoken on this card."""
     try:
-        needed = (_python(), _worker(), paths.chatterbox_weights_dir() / "ready", _reference_clip())
-        return all(path.is_file() for path in needed)
+        return not missing_pieces("worker.py") and (paths.chatterbox_weights_dir() / "ready").is_file()
     except OSError:
         return False
 
@@ -51,8 +58,7 @@ def engine_at_start(settings: Settings) -> str:
 def make_engine(name: str) -> Engine:
     """A new engine, not loaded."""
     if name == CHATTERBOX:
-        return WorkerEngine([str(_python()), str(_worker()), "--weights", str(paths.chatterbox_weights_dir()),
-                             "--reference", str(_reference_clip())], paths.voice_worker_log())
+        return WorkerEngine(program_command("worker.py"), paths.voice_worker_log())
     return KokoroEngine(*voice_files(paths.models_dir()))
 
 
