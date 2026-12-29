@@ -356,7 +356,7 @@ def _start(tray) -> Callable[[], None]:
     except OSError:
         _log.warning("the old last reading could not be deleted", exc_info=True)
 
-    engine, adapt = voice_and_start(os.environ)
+    engine, adapt = voice_and_start(os.environ, settings)
     beep = ShortTone(Player)  # its own player each time, so it never cuts or waits for a reading
     reader_holder: list[App] = []
     reader = Reader(engine, Player(), settings.pauses_ms, settings.idle_minutes * 60, reading_voices(settings),
