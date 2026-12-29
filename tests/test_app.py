@@ -122,7 +122,7 @@ def test_selection_is_prepared_recorded_and_read_at_the_set_speed():
     assert rig.records == [(rig.captured, segments)] and not rig.beeps
 
 
-LONG = "palavra simples outra coisa normal texto corrido " * 3 + "fim."
+LONG = "uma parte da frase que segue adiante, " * 4 + "e o fim."  # over the opening, with marks to be cut at
 
 
 def test_a_reading_is_cut_to_the_second_voices_pace_before_it_is_recorded_and_read_and_not_for_kokoro():

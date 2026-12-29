@@ -1,10 +1,20 @@
-"""Cuts the segments of a reading so that, by the measured cost of a slow voice, each piece is expected to be ready
-before the sound of the one before it has ended.
+"""Decides which segments of a reading are cut for a voice that makes a whole piece before any of it sounds, and
+where: few of them, and only at a mark the text already has.
 
-The voice makes a whole piece before any of it sounds, and each costs a fixed time however short it is. So a short
-piece starts soon and buys little time for the next: the first is kept short, and each later one is as long as the
-sound still ahead of it allows. Once the sound has run out there is a silence whatever is done, and the next piece is
-as long as a first one, which buys enough to go on from; a shorter one would only bring the next silence closer.
+Each piece costs a fixed time however short it is, and the voice ends each as it ends a phrase. So a cut buys an
+earlier sound and is paid for twice: in time, and in a sentence heard in pieces. A segment therefore goes whole,
+with two exceptions. A long one that opens the reading is cut once, so the first sound does not wait for all of it.
+And a later one that is expected ready well after the sound before it has ended is cut at the last mark that would
+be in time. With no mark of its own to cut at, a segment goes whole and the wait is accepted: nothing is cut between
+two words.
+
+This is the second rule. The first cut every segment to what was expected ready in time and added its margin to the
+clock at every piece, so short pieces left less room for the next ones, for good. On 2026-12-29, in two real readings
+at speed 1.5, 42 of 47 pieces had under 60 characters, while the voice had spent 68 s making 99 s of sound, and the
+owner heard a phrase, a breath, a phrase. Simulated that day on twelve made-up passages with what those 47 pieces had
+cost (0.78 s + 0.0186 s a character to make, 0.55 s + 0.0431 s a character of sound at 1.5), whole segments stalled
+nowhere at 1.3 or 1.5, and the first rule's pieces stalled more often than whole segments once every piece was made
+to cost one standard deviation more, since each cut pays the fixed cost again.
 """
 
 import math
@@ -19,7 +29,8 @@ from sloth.speech.segments import Pause, Segment
 class Cost:
     """What the voice takes, in seconds. The first two were measured on 2026-12-29 over 107 segments of real readings
     at speeds 1.3 to 1.5, on a video card shared with two other programs, and the sound per character the same day on
-    three segments at 1.5. The margin is one standard deviation of the time to make a segment, 0.44 s, rounded."""
+    three segments at 1.5. The margin is one standard deviation of the time to make a segment, 0.44 s, rounded: it is
+    asked of the piece being decided and never added to the clock."""
 
     fixed_s: float = 0.80
     per_character_s: float = 0.0234
@@ -27,69 +38,48 @@ class Cost:
     margin_s: float = 0.4
 
     def to_make(self, characters: int) -> float:
-        return self.fixed_s + self.margin_s + self.per_character_s * characters
+        return self.fixed_s + self.per_character_s * characters
 
     def most_made_in(self, seconds: float) -> float:
-        """The most characters a piece ready within `seconds` can have."""
-        spare = seconds - self.to_make(0)
+        """The most characters a piece ready within `seconds`, margin included, can have."""
+        spare = seconds - self.fixed_s - self.margin_s
         if spare < 0:
             return 0
         return spare / self.per_character_s if self.per_character_s else math.inf
 
 
 _MARK = re.compile("[,;:—] ")  # the space keeps a comma inside a number (`27,5`) from being a cut
-_SPACE = re.compile(r"(?<![0-9]) (?=\S)| (?=[^\s0-9])")  # with a digit on both sides it is inside a number (`12 345`)
-_CONNECTIVES = {
-    "pt": frozenset("e ou mas que porque para com em de do da dos das no na nos nas por como quando se".split()),
-    "en": frozenset("and or but that because to with in of for as when if".split()),
-}
-_WORD = re.compile(r"\w+")
 
 
 def paced(segments: Sequence[Segment], speed: float, pauses_ms: Mapping[Pause, int], cost: Cost = Cost(),
-          first: int = 60, shortest: int = 12) -> list[Segment]:
-    """`segments` cut for a reading at `speed`. The first piece has at most `first` characters, and so has one that
-    the sound cannot wait for, when fewer than `shortest` would be ready in time; any other has what is ready in time.
-    A segment with no place to cut (`_cut`) is left whole."""
+          opening: int = 110, late: float = 0.5, least: int = 25) -> list[Segment]:
+    """`segments` as a reading at `speed` is given them. One that opens the reading and has more than `opening`
+    characters is cut within them; a later one expected ready more than `late` seconds after the sound before it has
+    ended is cut to what would be in time. Both only at a mark that leaves `least` characters on each side."""
     pieces: list[Segment] = []
     waiting = list(reversed(segments))
-    ready = ends = 0.0  # when the last piece was made, and when its sound and the pause after it are over
+    made = ends = 0.0  # when the last piece was made, and when its sound and the pause after it are over
     while waiting:
         segment = waiting.pop()
-        limit = cost.most_made_in(ends - ready) if pieces else first
-        if limit < shortest:
-            limit = first
-        if len(segment.text) > limit and (cut := _cut(segment, int(limit), shortest)):
+        room = cost.most_made_in(ends - made + late) if pieces else opening
+        if len(segment.text) > room and (cut := _cut(segment, room, least)):
             segment, rest = cut
             waiting.append(rest)
         pieces.append(segment)
         characters = len(segment.text)
-        ready += cost.to_make(characters)
-        ends = (max(ready, ends) + cost.spoken_s_per_character * characters / speed + pauses_ms[segment.pause] / 1000)
+        made += cost.to_make(characters)
+        ends = max(made, ends) + cost.spoken_s_per_character * characters / speed + pauses_ms[segment.pause] / 1000
     return pieces
 
 
-def _cut(segment: Segment, limit: int, shortest: int) -> tuple[Segment, Segment] | None:
-    """A piece of at most `limit` characters and the rest: after the last mark, else before the last connective, else
-    at the last space. A mark or a connective in the first half of `limit` is passed over, since the short piece it
-    leaves would starve the next one. A piece cut at no mark is given a comma, or the voice would end it as if the
-    sentence were over. The rest is no shorter than `shortest` either: a word alone costs nearly what a phrase does."""
+def _cut(segment: Segment, room: float, least: int) -> tuple[Segment, Segment] | None:
+    """The longest piece of at most `room` characters that ends at a mark of the text, and the rest, each of `least`
+    characters or more. The mark stays with its piece, which is followed by a clause's pause."""
     text = segment.text
-    limit = min(limit, len(text) - shortest)
-    worth = max(shortest, limit / 2)
-    marks = [match.start() + 1 for match in _MARK.finditer(text, 0, limit + 1) if match.start() >= worth]
-    # A space at `limit` is no place: the comma has to fit too.
-    spaces = [match.start() for match in _SPACE.finditer(text) if shortest <= match.start() < limit]
-    connectives = [at for at in spaces if at >= worth and _starts_with_connective(text, at + 1, segment.language)]
-    for places in (marks, connectives, spaces):
-        if places:
-            piece, rest = text[:places[-1]], text[places[-1]:].strip()
-            if piece[-1] not in ",;:—.!?…":
-                piece += ","
-            return replace(segment, text=piece, pause=Pause.CLAUSE), replace(segment, text=rest)
-    return None
-
-
-def _starts_with_connective(text: str, at: int, language: str) -> bool:
-    word = _WORD.match(text, at)
-    return word is not None and word[0].lower() in _CONNECTIVES[language]
+    last = int(min(room, len(text)))
+    places = [mark.start() + 1 for mark in _MARK.finditer(text, 0, last + 1)
+              if mark.start() + 1 >= least and len(text) - mark.end() >= least]
+    if not places:
+        return None
+    return (replace(segment, text=text[:places[-1]], pause=Pause.CLAUSE),
+            replace(segment, text=text[places[-1]:].strip()))

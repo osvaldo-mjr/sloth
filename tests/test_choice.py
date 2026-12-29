@@ -93,13 +93,15 @@ def test_the_second_voice_reads_each_language_itself_whatever_kokoros_voices_are
 
 
 def test_only_the_second_voices_readings_are_paced_by_the_settings_of_the_moment():
-    settings = Settings(speed=1.3)
-    segments = [Segment("palavra simples outra coisa normal texto corrido " * 5 + "fim", Pause.END)]
+    settings = Settings(speed=2.0)
+    clause = "uma parte da frase que segue adiante"
+    segments = [Segment("palavra simples outra coisa normal texto corrido " * 2 + "fim.", Pause.SENTENCE),
+                Segment(", ".join([clause] * 5) + ".", Pause.END)]
     assert choice.adapted(KOKORO, segments, settings) is segments
-    slow = choice.adapted(CHATTERBOX, segments, settings)
-    assert slow == paced(segments, 1.3, settings.pauses_ms) != segments
-    settings.speed = 2.0  # changed from the tray
     fast = choice.adapted(CHATTERBOX, segments, settings)
-    assert fast == paced(segments, 2.0, settings.pauses_ms) != slow
-    settings.pauses_ms["clause"] = 3000
+    assert fast == paced(segments, 2.0, settings.pauses_ms) != segments
+    settings.speed = 1.3  # changed from the tray: the sound lasts longer, so the second segment is in time whole
+    assert choice.adapted(CHATTERBOX, segments, settings) == paced(segments, 1.3, settings.pauses_ms) != fast
+    settings.speed = 2.0
+    settings.pauses_ms["sentence"] = 3000
     assert choice.adapted(CHATTERBOX, segments, settings) == paced(segments, 2.0, settings.pauses_ms) != fast

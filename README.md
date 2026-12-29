@@ -93,7 +93,7 @@ Every figure in this section was measured on one machine, an RTX 4050 Laptop wit
 | | Kokoro | Chatterbox |
 |---|---|---|
 | Memory it holds on the card | about 0.3 GB | about 2.6 GB, 2.8 GB at its peak |
-| First sound after the press | 0.13 to 0.3 s | 1.3 to 1.7 s |
+| First sound after the press | 0.13 to 0.3 s | about 2 s, up to about 3 s when the text opens with a long sentence (computed from the voice's measured cost, not timed) |
 
 **What it needs.** An NVIDIA card with about 3 GB of memory free while the voice is loaded; about 6 GB to download (about 2.7 GB of libraries and 3.2 GB of model); and about 8.5 GB on disk (5.2 GB of libraries and 3.2 GB of model). Internet only while installing.
 
@@ -110,7 +110,7 @@ It checks the card and the free disk, closes Sloth if it is open, installs the v
 What comes with it:
 
 - **It takes time to load**: 25 to 40 seconds, and about a minute right after the PC starts. A notice says it is loading, and a reading asked for meanwhile starts when it is ready. It stays loaded for `chatterbox_idle_minutes` without reading (see Settings), 30 to start with.
-- **The first sound comes later, and the text is cut into shorter pieces.** A piece is heard only once it is whole, so a reading is cut for this voice into pieces sized to be ready before the one before them ends. Where a sentence has no comma to cut at, the cut falls between two words.
+- **The first sound comes later, and sentences are read whole.** A sentence is heard only once the voice has made all of it, and a sentence made in pieces sounds like pieces. So it is given whole sentences, and one is cut in two cases only, at a comma or another mark of its own and never between two words: a long sentence that opens the reading (over about 110 characters), so the first sound does not wait for all of it, and a later sentence that would not be ready when the one before it ends.
 - **Speed.** It is fluid at 1.3 and 1.5 on that card. At 2.0 it is not: the voice cannot keep ahead of the sound.
 - **Numbers.** It reads digits badly, so in a Portuguese passage amounts, percentages, decimals and other numbers reach it written in words. An ordinal written `1º` goes as it is written, and numbers in an English passage stay digits.
 - **English.** It reads English passages itself, in the same voice. The pronunciations you teach apply to Portuguese passages, as with Kokoro.
