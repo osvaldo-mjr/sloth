@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Borrowed unchanged, so git must not touch its line endings either.
+capricore/multilingual_graph.py -text
