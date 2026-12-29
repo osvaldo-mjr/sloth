@@ -5,6 +5,7 @@ they write to, and libraries that ask nothing of the network and keep their file
 import argparse
 import os
 import sys
+import warnings
 from pathlib import Path
 from typing import BinaryIO
 
@@ -40,6 +41,9 @@ def keep_inside(weights: Path) -> None:
 def load_voice(options: argparse.Namespace):
     """The voice's `speak`. The libraries are imported here and not before."""
     keep_inside(options.weights)
+    # Two libraries announce, at every load, changes planned for versions this program is locked away from. In the
+    # installer's window those lines read like a failure, and they are not one.
+    warnings.filterwarnings("ignore", category=FutureWarning)
     from synthesis import load
 
     return load(options.weights, options.reference)
