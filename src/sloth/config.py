@@ -8,6 +8,7 @@ from pathlib import Path
 
 PAUSE_NAMES = ("clause", "sentence", "line", "item", "cell", "paragraph", "heading", "end")
 COPY_CHORDS = ("ctrl+c", "ctrl+insert")  # what the keyboard module can send to copy the selection
+KOKORO, CHATTERBOX = ENGINES = ("kokoro", "chatterbox")  # the voices' programs (`voice/choice.py`)
 MIN_SPEED, MAX_SPEED = 0.5, 2.0  # kokoro-onnx refuses anything outside
 
 
@@ -19,10 +20,12 @@ def _default_pauses() -> dict[str, int]:
 @dataclass
 class Settings:
     speed: float = 1.3
-    voice: str = "pf_dora"  # reads Portuguese
+    engine: str = KOKORO  # which of the two reads
+    voice: str = "pf_dora"  # Kokoro's, reads Portuguese
     english_voice: str = "af_heart"  # reads a passage in English; "" reads everything with `voice`
     language: str = "pt-br"  # the phonemizer's language for `voice`
-    idle_minutes: float = 5
+    idle_minutes: float = 5  # Kokoro's
+    chatterbox_idle_minutes: float = 30  # longer: loading it again takes half a minute
     hotkey: str = "ctrl+shift+space"  # reads the selection
     pronunciation_hotkey: str = "ctrl+alt+f"  # opens the pronunciations window on the selected word
     pause_hotkey: str = "ctrl+alt+p"  # pauses the reading, and goes on with it
@@ -68,6 +71,8 @@ def load_settings(path: Path, valid_hotkey: Callable[[str], bool] | None = None)
     rules: dict[str, Callable] = {
         "speed": lambda v: _number(v) and MIN_SPEED <= v <= MAX_SPEED,
         "idle_minutes": lambda v: _number(v) and v >= 0,
+        "chatterbox_idle_minutes": lambda v: _number(v) and v >= 0,
+        "engine": lambda v: v in ENGINES,
         "voice": _text,
         "english_voice": lambda v: isinstance(v, str),  # "" is a choice: English reading off
         "language": _text,

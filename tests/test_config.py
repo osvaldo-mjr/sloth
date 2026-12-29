@@ -57,7 +57,11 @@ def test_each_bad_value_falls_back_alone(tmp_path):
     cases = [
         ("speed", 9, "speed"), ("speed", 0.1, "speed"), ("speed", "fast", "speed"),
         ("speed", True, "speed"), ("idle_minutes", -1, "idle_minutes"),
-        ("idle_minutes", "x", "idle_minutes"), ("voice", "", "voice"), ("voice", 3, "voice"),
+        ("idle_minutes", "x", "idle_minutes"), ("engine", "piper", "engine"), ("engine", "", "engine"),
+        ("engine", None, "engine"), ("engine", ["kokoro"], "engine"),
+        ("chatterbox_idle_minutes", -1, "chatterbox_idle_minutes"),
+        ("chatterbox_idle_minutes", "x", "chatterbox_idle_minutes"),
+        ("voice", "", "voice"), ("voice", 3, "voice"),
         ("language", "", "language"), ("hotkey", "bad+x", "hotkey"), ("hotkey", 5, "hotkey"),
         ("pronunciation_hotkey", "bad+x", "pronunciation_hotkey"), ("pronunciation_hotkey", "", "pronunciation_hotkey"),
         ("pronunciation_hotkey", 5, "pronunciation_hotkey"),
@@ -149,6 +153,7 @@ def test_defaults_are_written_when_there_is_no_file(tmp_path):
     write_defaults(path)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data == {"speed": 1.3, "voice": "pf_dora", "english_voice": "af_heart", "language": "pt-br", "idle_minutes": 5,
+                    "engine": "kokoro", "chatterbox_idle_minutes": 30,
                     "hotkey": "ctrl+shift+space", "pronunciation_hotkey": "ctrl+alt+f", "pause_hotkey": "ctrl+alt+p",
                     "copy_chord": "ctrl+c", "keep_last_reading": True,
                     "pauses_ms": {"clause": 120, "sentence": 250, "line": 350, "item": 350, "cell": 200,
@@ -195,6 +200,15 @@ def test_the_english_voice_starts_at_af_heart_and_a_file_without_it_uses_that(tm
     assert load(path) == (Settings(voice="pm_alex"), False)
     write(path, {"english_voice": "bf_emma"})
     assert load(path) == (Settings(english_voice="bf_emma"), False)
+
+
+def test_the_engine_starts_as_kokoro_and_either_of_the_two_is_accepted(tmp_path):
+    path = tmp_path / "config.json"
+    assert Settings().engine == "kokoro" and Settings().chatterbox_idle_minutes == 30
+    write(path, {"engine": "chatterbox", "chatterbox_idle_minutes": 0})
+    assert load(path) == (Settings(engine="chatterbox", chatterbox_idle_minutes=0), False)
+    write(path, {"engine": "kokoro", "chatterbox_idle_minutes": 7.5})
+    assert load(path) == (Settings(chatterbox_idle_minutes=7.5), False)
 
 
 def test_an_empty_english_voice_is_accepted_and_turns_english_reading_off(tmp_path):
