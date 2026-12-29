@@ -1,7 +1,8 @@
 ﻿# Removes what install.ps1 and the program put on this computer: the running program, "start with Windows",
-# the Start menu shortcut, the environment, the downloaded voice files, the settings and the last reading,
-# and the project folder itself when it was installed under %LOCALAPPDATA%\Programs\Sloth. The owner's own
-# pronunciations file is kept. It asks nothing and needs no administrator rights. Windows PowerShell 5.1.
+# the Start menu shortcut, the environment, the downloaded voice files, what the second voice added when it was
+# installed (its process, its environment and its files), the settings and the last reading, and the project
+# folder itself when it was installed under %LOCALAPPDATA%\Programs\Sloth. The owner's own pronunciations file
+# is kept. It asks nothing and needs no administrator rights. Windows PowerShell 5.1.
 #
 # Every message is in Portuguese when the user's Windows display language is Portuguese and in English
 # otherwise; SLOTH_LANG set to pt or en overrides that, as it does for the program. This file is UTF-8 with
@@ -53,7 +54,17 @@ function Uninstall-Sloth {
         Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
         $removed.Add(((T 'o Sloth que estava aberto (processo {0}) foi fechado' 'the Sloth that was open (process {0}) was closed') -f $p.ProcessId))
     }
-    if ($found) { Start-Sleep -Seconds 1 }
+    # The second voice's process, by its own .venv: it may outlive for a moment the Sloth that started it.
+    $voiceVenv = Join-Path $root 'voices\chatterbox\.venv'
+    $voiceFound = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object {
+        $_.CommandLine -and
+        $_.CommandLine.IndexOf("$voiceVenv\", [StringComparison]::OrdinalIgnoreCase) -ge 0
+    }
+    foreach ($p in $voiceFound) {
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        $removed.Add(((T 'a voz Chatterbox que estava carregada (processo {0}) foi encerrada' 'the Chatterbox voice that was loaded (process {0}) was ended') -f $p.ProcessId))
+    }
+    if ($found -or $voiceFound) { Start-Sleep -Seconds 1 }
 
     # "Start with Windows": through the program's own code when the environment is still there, and the
     # registry value directly in any case, so a half-removed install does not leave it behind. Whether it was
@@ -78,7 +89,9 @@ function Uninstall-Sloth {
     if ($hadStartup -and $startupGone) { $removed.Add((T '"Abrir com o Windows" foi desligado' '"Start with Windows" was turned off')) }
 
     Remove-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk') (T 'o atalho "Sloth" do menu Iniciar' 'the "Sloth" shortcut in the Start menu') $removed $left
-    Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') (T 'os arquivos da voz e o registro de funcionamento, sloth.log (a pasta %LOCALAPPDATA%\Sloth)' 'the voice files and the log, sloth.log (the folder %LOCALAPPDATA%\Sloth)') $removed $left
+    Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') (T 'os arquivos de voz, também os da Chatterbox se ela estava instalada, e os registros de funcionamento (a pasta %LOCALAPPDATA%\Sloth)' 'the voice files, Chatterbox''s too if it was installed, and the logs (the folder %LOCALAPPDATA%\Sloth)') $removed $left
+    # Before the project folder, and by itself: an install made from a checkout keeps that folder.
+    Remove-Path $voiceVenv (T 'as bibliotecas da voz Chatterbox (a pasta voices\chatterbox\.venv)' 'the Chatterbox voice''s libraries (the voices\chatterbox\.venv folder)') $removed $left
     Remove-Path $venv (T 'as bibliotecas (a pasta .venv)' 'the libraries (the .venv folder)') $removed $left
 
     $data = Join-Path $env:APPDATA 'Sloth'
@@ -114,12 +127,12 @@ function Uninstall-Sloth {
         Say ((T 'A pasta do projeto ({0}) não foi apagada; apague-a à mão se quiser.' 'The project folder ({0}) was not deleted; delete it by hand if you want.') -f $root)
     }
 
-    # The libraries in .venv are links into uv's cache, so removing .venv frees almost nothing. uv, its cache
+    # The libraries in each .venv are links into uv's cache, so removing it frees almost nothing. uv, its cache
     # and any Python it downloaded stay: the person may use uv for other things, so they are not touched.
     Write-Host ''
     Say (T 'Continuam no computador, porque você pode usar o uv para outras coisas:' 'These stay on the computer, because you may use uv for other things:')
-    Say (T '  - o uv e o cache dele (cerca de 2 GB, é onde as bibliotecas realmente ficam)' '  - uv and its cache (about 2 GB, which is where the libraries really are)')
-    Say (T '  - o Python que o uv tenha baixado' '  - any Python that uv downloaded')
+    Say (T '  - o uv e o cache dele (cerca de 2 GB, ou cerca de 7 GB se a voz Chatterbox foi instalada; é onde as bibliotecas realmente ficam)' '  - uv and its cache (about 2 GB, or about 7 GB if the Chatterbox voice was installed; it is where the libraries really are)')
+    Say (T '  - o Python que o uv tenha baixado (o 3.12 e, com a voz Chatterbox, o 3.11)' '  - any Python that uv downloaded (3.12 and, with the Chatterbox voice, 3.11)')
     Say (T 'Para apagar tudo isso, no PowerShell:' 'To delete all of it, in PowerShell:')
     Say '  uv cache clean'
     Say '  Remove-Item -Recurse -Force (uv python dir)'
