@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The libraries of the Chatterbox voice, apart from Sloth's own: this program runs in an environment of its own.
+[project]
+name = "sloth-chatterbox-voice"
+version = "0.1.0"
+description = "The process that holds the Chatterbox voice and speaks for Sloth, one segment at a time."
+license = "GPL-3.0-only"
+requires-python = "==3.11.*"
+dependencies = [
+    # The published package has no V3 of the multilingual model, so it comes from its repository, at the commit that
+    # was measured. An archive in place of a git address: installing must not need git.
+    "chatterbox-tts @ https://github.com/resemble-ai/chatterbox/archive/cc812d31d4a9b05452a1b906b086f5417a4cbd4a.zip",
+    # Named here only so that they are taken from PyTorch's index, which has the builds for the video card.
+    "torch==2.6.0",
+    "torchaudio==2.6.0",
+]
+
+[tool.uv]
+package = false
+# Sloth runs on Windows alone, so nothing else is resolved.
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+# Chatterbox asks for its watermark library by a git address and by branch: this is the commit that was measured.
+override-dependencies = [
+    "resemble-perth @ https://github.com/resemble-ai/Perth/archive/ff1c8ac55a976971245cdd53c18d6131ca00d993.zip",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchaudio = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
