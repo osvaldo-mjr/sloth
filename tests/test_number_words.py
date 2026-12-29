@@ -42,7 +42,8 @@ DIGIT_BY_DIGIT = {
     "007": "zero zero sete", "0800": "zero oito zero zero", "00": "zero zero",
     "1234567890123": "um dois três quatro cinco seis sete oito nove zero um dois três",
 }
-LEFT = ["v2", "h264", "3D", "B12", "1º", "2ª", "v2.5", "2.5a", "10²", "arquivo_12", "", "Nada aqui, nem um número; só %."]
+LEFT = ["v2", "h264", "3D", "B12", "1º", "2ª", "v2.5", "2.5a", "10²", "arquivo_12", "",
+        "Nada aqui, nem um número; só %."]
 AROUND = {
     "em 1250 reais, contra": "em mil duzentos e cinquenta reais, contra",
     "Foi em 2027.": "Foi em dois mil e vinte e sete.", "(3)": "(três)", "10-20": "dez-vinte", "1. Abrir": "um. Abrir",

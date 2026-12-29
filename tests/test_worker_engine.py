@@ -102,7 +102,8 @@ def test_portuguese_is_sent_in_words_and_english_as_it_was_written(rig):
     speak(engine, "It is 1250 now.", "en-us", 1.5)
     speak(engine, "In 2027.", "en-gb")
     assert rig.requests() == [
-        {"text": "São vinte e sete vírgula cinco por cento de mil duzentos e cinquenta.", "language": "pt", "speed": 1.3},
+        {"text": "São vinte e sete vírgula cinco por cento de mil duzentos e cinquenta.", "language": "pt",
+         "speed": 1.3},
         {"text": "It is 1250 now.", "language": "en", "speed": 1.5},
         {"text": "In 2027.", "language": "en", "speed": 1.3}]
 
