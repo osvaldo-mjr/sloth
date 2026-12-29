@@ -1,16 +1,37 @@
-"""Where the program keeps its settings, its files, its log and its model files, the folders created on demand."""
+"""Where the program keeps its settings, its files, its logs and its model files, the folders created on demand, and
+the name that tells a copy with other folders from the usual one.
+
+Two environment variables, for the trial of a second voice (`trial.py`), move them: `SLOTH_PROFILE` is one folder in
+place of both usual ones, and `SLOTH_PRONUNCIATIONS` a pronunciations file in place of the folder's own.
+"""
 import os
+import zlib
 from pathlib import Path
 
 
+def _profile() -> Path | None:
+    folder = os.environ.get("SLOTH_PROFILE")
+    return Path(folder) if folder else None
+
+
+def instance_name() -> str:
+    """The name `win.instance` lets one copy hold. A copy with a profile has its folder's, so it runs beside the usual
+    copy and not beside another of the same profile."""
+    profile = _profile()
+    if profile is None:
+        return "Local\\Sloth"
+    folder = os.path.normcase(os.path.abspath(profile))
+    return f"Local\\Sloth-{zlib.crc32(folder.encode('utf-8')):08x}"
+
+
 def config_dir() -> Path:
-    folder = Path(os.environ["APPDATA"]) / "Sloth"
+    folder = _profile() or Path(os.environ["APPDATA"]) / "Sloth"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
 def _local_dir() -> Path:
-    folder = Path(os.environ["LOCALAPPDATA"]) / "Sloth"
+    folder = _profile() or Path(os.environ["LOCALAPPDATA"]) / "Sloth"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -26,12 +47,18 @@ def log_file() -> Path:
     return _local_dir() / "sloth.log"
 
 
+def voice_worker_log() -> Path:
+    """What the trial's voice process writes to its stderr."""
+    return _local_dir() / "voice-worker.log"
+
+
 def config_file() -> Path:
     return config_dir() / "config.json"
 
 
 def pronunciations_file() -> Path:
-    return config_dir() / "pronuncias.txt"
+    chosen = os.environ.get("SLOTH_PRONUNCIATIONS")
+    return Path(chosen) if chosen else config_dir() / "pronuncias.txt"
 
 
 def last_reading_file() -> Path:
