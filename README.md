@@ -117,7 +117,7 @@ What comes with it:
 - **Watermark.** Everything it says carries Resemble AI's inaudible watermark (Perth), applied by their library.
 - **If it cannot start, or stops answering**, a notice says so. Nothing changes voice by itself: choose another one in the menu.
 
-**The voice it speaks with** is taken from a recording of about 10 seconds. The installer downloads the male Portuguese sample the model's authors use in their public demo (`pt_m1.flac`, saved as `reference.flac`). Its license is not stated anywhere we found, which is why it is not in this repository. To use another voice, put a recording of about 10 seconds named `reference.wav` in `%LOCALAPPDATA%\Sloth\models\chatterbox` and choose the voice again (or quit and reopen Sloth). It must be a voice you have the right to use.
+**The voice it speaks with** is taken from a recording of about 10 seconds. The installer downloads the male Portuguese sample the model's authors use in their public demo (`pt_m1.flac`, saved as `reference.flac`). Its license is not stated anywhere we found, which is why it is not in this repository. To use another voice, put a recording of about 10 seconds named `reference.wav` in `%LOCALAPPDATA%\Sloth\models\chatterbox` and choose a Kokoro voice and then Chatterbox again, or quit and reopen Sloth: the recording is read when the voice loads. It must be a voice you have the right to use.
 
 **Remove only this voice.** Choose another voice in the menu, then delete `%LOCALAPPDATA%\Programs\Sloth\voices\chatterbox\.venv` and `%LOCALAPPDATA%\Sloth\models\chatterbox`. A recording of your own that you put there goes with the second folder. The libraries also stay in uv's cache (see "What uninstalling leaves" below).
 

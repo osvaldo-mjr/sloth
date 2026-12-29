@@ -7,10 +7,10 @@ writes one line of JSON when it is ready, `{"ready": true, "sample_rate": 24000}
 `{"error", "kind"}` and nothing after it. Closing the worker's stdin ends it. What it writes to stderr goes to a log
 file of its own.
 
-`give_up` and `loaded` may be called from any thread at any time. The rest has no lock of its own: `Reader` makes every call to `load`, `speak` and `unload` while holding its one engine lock, so
-they never overlap, whichever thread each comes from; its idle unload does nothing when the lock is taken rather than
-wait. Whoever else uses this engine owes it the same. A load holds that lock for as long as the voice takes to be ready,
-which `give_up` cuts short.
+`give_up` and `loaded` may be called from any thread at any time. The rest has no lock of its own: `Reader` makes every
+call to `load`, `speak` and `unload` while holding its one engine lock, so they never overlap, whichever thread each
+comes from; its idle unload does nothing when the lock is taken rather than wait. Whoever else uses this engine owes it
+the same. A load holds that lock for as long as the voice takes to be ready, which `give_up` cuts short.
 
 The worker's own message may quote the text, so it is never raised nor logged: only its kind, and lengths.
 """
