@@ -30,7 +30,7 @@ packages = ["src/sloth"]
 override-dependencies = ["onnxruntime ; sys_platform == 'never'"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "voices/chatterbox/tests"]
 markers = [
     "gpu: needs the NVIDIA card and the model files",
     "desktop: touches the real clipboard or keyboard of the signed-in desktop",
