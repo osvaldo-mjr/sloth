@@ -5,6 +5,7 @@ import logging
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -80,6 +81,54 @@ def test_a_worker_that_is_not_ready_in_time_is_stopped(rig):
     with pytest.raises(WorkerFailed):
         engine.load()
     assert time.monotonic() - began < 5 and not engine.loaded
+
+
+def wait_for(condition, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def test_giving_up_ends_the_worker_being_started_and_the_load_waiting_for_it_fails_at_once(rig):
+    engine, failures = rig.engine("slow"), []
+
+    def load():
+        try:
+            engine.load()
+        except WorkerFailed as error:
+            failures.append(error)
+
+    loading = threading.Thread(target=load)
+    loading.start()
+    assert wait_for(lambda: rig.record.exists() and rig.starts() == 1)
+    process = engine._starting
+    began = time.monotonic()
+    engine.give_up()
+    loading.join(10)
+    assert time.monotonic() - began < 5 and len(failures) == 1  # the fake would have taken 30 s
+    assert process.poll() is not None and not engine.loaded
+
+
+def test_an_engine_given_up_starts_no_worker_so_a_load_about_to_begin_is_ended_too(rig):
+    engine = rig.engine()
+    engine.give_up()
+    for call in (engine.load, lambda: speak(engine)):
+        with pytest.raises(WorkerFailed):
+            call()
+    assert not rig.record.exists()
+
+
+def test_giving_up_leaves_a_worker_that_is_ready_to_be_unloaded_as_always(rig):
+    engine = rig.engine()
+    engine.load()
+    process = engine._process
+    engine.give_up()
+    assert engine.loaded and speak(engine).size
+    engine.unload()
+    assert process.returncode == 0
 
 
 def test_a_worker_that_cannot_be_started_at_all_is_a_worker_failure(tmp_path):

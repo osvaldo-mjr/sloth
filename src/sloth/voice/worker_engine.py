@@ -7,9 +7,10 @@ writes one line of JSON when it is ready, `{"ready": true, "sample_rate": 24000}
 `{"error", "kind"}` and nothing after it. Closing the worker's stdin ends it. What it writes to stderr goes to a log
 file of its own.
 
-There is no lock here. `Reader` makes every call to `load`, `speak` and `unload` while holding its one engine lock, so
-they never overlap, whichever thread each comes from; its idle unload gives up when the lock is taken rather than
-wait. Whoever else uses this engine owes it the same.
+`give_up` and `loaded` may be called from any thread at any time. The rest has no lock of its own: `Reader` makes every call to `load`, `speak` and `unload` while holding its one engine lock, so
+they never overlap, whichever thread each comes from; its idle unload does nothing when the lock is taken rather than
+wait. Whoever else uses this engine owes it the same. A load holds that lock for as long as the voice takes to be ready,
+which `give_up` cuts short.
 
 The worker's own message may quote the text, so it is never raised nor logged: only its kind, and lengths.
 """
@@ -49,19 +50,26 @@ class WorkerEngine:
         self.log = Path(log)
         self.ready_timeout = ready_timeout
         self._process: subprocess.Popen | None = None  # set only once it has said it is ready
+        self._start = threading.Lock()  # guards the two below; held to start a process, never to wait for one
+        self._starting: subprocess.Popen | None = None  # from its start until it is ready or has failed
+        self._given_up = False
 
     @property
     def loaded(self) -> bool:
-        return self._process is not None and self._process.poll() is None
+        process = self._process  # read once: another thread may be unloading it
+        return process is not None and process.poll() is None
 
     def load(self) -> None:
         if self.loaded:
             return
         self.unload()  # one that died by itself leaves its pipes open
         try:
-            with open(self.log, "ab") as errors:
+            with self._start, open(self.log, "ab") as errors:
+                if self._given_up:
+                    raise WorkerFailed("the voice worker is no longer wanted")
                 process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                            creationflags=subprocess.CREATE_NO_WINDOW)
+                self._starting = process
         except OSError as error:
             raise WorkerFailed(f"the voice worker could not be started: {type(error).__name__}") from None
         try:
@@ -74,7 +82,19 @@ class WorkerEngine:
         except Exception as error:
             _end(process, 0)
             raise _failure(error) from None
+        finally:
+            with self._start:
+                self._starting = None
         self._process = process
+
+    def give_up(self) -> None:
+        """For an engine that will not be used again. From any thread, without the reader's lock: a worker being
+        started is ended, so the `load` waiting for it fails at once, and none is started from here on. One that is
+        ready is left for `unload`."""
+        with self._start:
+            self._given_up = True
+            if self._starting is not None:
+                self._starting.kill()
 
     def unload(self) -> None:
         process, self._process = self._process, None
@@ -98,7 +118,7 @@ class WorkerEngine:
             process, self._process = self._process, None
             _end(process, 0)
             raise _failure(error) from None
-        # The trial of this voice is measured from these lines: their shape is read by a program.
+        # The figures of `speech/pacing.py` are measured from these lines: their shape is read by a program.
         _log.info("voice worker: %d characters, %.2f s for %.2f s of sound",
                   len(text), time.perf_counter() - began, len(samples) / SAMPLE_RATE)
         return samples
