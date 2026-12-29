@@ -1,9 +1,11 @@
 """Reader against a fake engine, a fake player and a fake timer: order, stop, pause, replacement, look-ahead, idle unload,
-errors, the voice of each language."""
+errors, the voice of each language, and one engine changed for another."""
 
 import logging
+import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -11,6 +13,7 @@ from sloth.speech.segments import Pause, Segment
 from sloth.voice.engine import GpuUnavailable, NothingToSay
 from sloth.voice.reader import Reader
 from sloth.voice.voices import Voice, voices_for
+from sloth.voice.worker_engine import WorkerEngine
 
 PAUSES = {Pause.CLAUSE: 120, Pause.SENTENCE: 250, Pause.LINE: 350, Pause.ITEM: 350, Pause.CELL: 200,
           Pause.PARAGRAPH: 600, Pause.HEADING: 800, Pause.END: 0}
@@ -950,3 +953,173 @@ def test_going_on_cancels_the_idle_time_of_the_pause():
     player.let_everything_through()
     assert wait_for(lambda: not reader.reading)
     reader.shutdown()
+
+
+# One engine changed for another.
+
+class GivenUpEngine(FakeEngine):
+    """Loads until it is given up, as a worker that takes a minute to be ready does."""
+
+    def __init__(self):
+        super().__init__()
+        self.loaded = False
+        self.loading, self.given_up = threading.Event(), threading.Event()
+
+    def load(self):
+        self.loading.set()
+        if self.given_up.wait(20):
+            raise RuntimeError("given up")
+        super().load()
+
+    def give_up(self):
+        self.given_up.set()
+
+
+def timed(action):
+    began = time.monotonic()
+    action()
+    return time.monotonic() - began
+
+
+def unloaded():
+    engine = FakeEngine()
+    engine.loaded = False
+    return engine
+
+
+def test_another_engine_reads_from_then_on_with_its_own_idle_time_and_the_old_one_is_unloaded():
+    reader, engine, player = make()
+    other = unloaded()
+    reader.start([S("a", Pause.END)], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    armed = FakeTimer.made[-1]
+    reader.set_engine(other, 1800.0)
+    assert engine.unloads == 1 and other.unloads == 0 and armed.cancelled
+    reader.warm_up()
+    assert wait_for(lambda: other.loads == 1 and FakeTimer.made[-1] is not armed)
+    assert FakeTimer.made[-1].seconds == 1800.0
+    armed.fn()  # it had already fired and was waiting for the lock
+    assert other.unloads == 0
+    reader.start([S("b", Pause.END)], 1.3)
+    assert wait_for(lambda: not reader.reading)
+    assert engine.spoken == ["a"] and other.spoken == ["b"]
+    reader.shutdown()
+    assert other.unloads == 1 and engine.unloads == 1
+
+
+def test_a_change_of_engine_stops_a_reading_in_progress_and_the_old_engine_is_not_loaded_again():
+    errors = []
+    reader, engine, player = make(FakeEngine(delay=0.05), errors=errors)
+    reader.start([S(str(i), Pause.SENTENCE) for i in range(50)], 1.3)
+    assert wait_for(lambda: player.calls)
+    reader.set_engine(unloaded(), 1800.0)
+    assert not reader.reading
+    count, spoken = len(player.calls), len(engine.spoken)
+    time.sleep(0.2)
+    assert len(player.calls) == count and len(engine.spoken) == spoken
+    assert engine.unloads == 1 and not engine.loaded and errors == []
+    reader.shutdown()
+
+
+def test_a_change_of_engine_drops_a_paused_reading_and_a_kept_one():
+    for kept in (False, True):
+        reader, engine, player = held()
+        reader.start(TWO, 1.3)
+        assert player.wait_writing(("play", 10))
+        reader.pause()
+        assert player.wait_idle()
+        if kept:
+            reader.try_out(WORD, 1.3)
+        reader.set_engine(unloaded(), 1800.0)
+        assert not reader.reading and not reader.paused
+        reader.go_on()
+        assert not reader.reading
+        reader.shutdown()
+
+
+def test_a_reading_left_paused_does_not_take_the_new_engine_with_it():
+    hold = threading.Event()
+    reader, engine, player = held(engine=SizedEngine(hold=hold))
+    reader.start(TWO, 1.3)
+    assert wait_for(lambda: reader._engine_lock.locked())
+    reader.pause()
+    FakeTimer.made[-1].fn()  # left paused: its thread is winding down, and would unload the engine at its end
+    other = FakeEngine()
+    changing = threading.Thread(target=reader.set_engine, args=(other, 1800.0))
+    changing.start()
+    assert wait_for(lambda: reader._engine is other)
+    hold.set()
+    changing.join(5)
+    assert wait_for(lambda: reader._current.finished)
+    assert engine.unloads == 1 and other.unloads == 0
+    reader.shutdown()
+
+
+def test_a_change_of_engine_does_not_wait_for_a_warm_up_and_the_new_engine_warms_up_in_silence():
+    errors, engine = [], GivenUpEngine()
+    reader, *_ = make(engine, errors=errors)
+    reader.warm_up()
+    assert engine.loading.wait(2)
+    other = unloaded()
+    assert timed(lambda: reader.set_engine(other, 300.0)) < 2
+    reader.warm_up()  # not refused because of the old engine's
+    assert wait_for(lambda: other.loads == 1)
+    reader.shutdown()
+    assert errors == []
+
+
+def test_a_change_of_engine_does_not_wait_for_a_reading_that_is_loading_it():
+    errors, engine = [], GivenUpEngine()
+    reader, *_ = make(engine, errors=errors)
+    reader.start(TWO, 1.3)
+    assert engine.loading.wait(2)
+    assert timed(lambda: reader.set_engine(unloaded(), 300.0)) < 2
+    reader.shutdown()
+    assert errors == [] and engine.spoken == []
+
+
+def test_quitting_does_not_wait_for_a_load_and_says_nothing():
+    for begin in (lambda reader: reader.warm_up(), lambda reader: reader.start(TWO, 1.3)):
+        errors, engine = [], GivenUpEngine()
+        reader, *_ = make(engine, errors=errors)
+        begin(reader)
+        assert engine.loading.wait(2)
+        assert timed(reader.shutdown) < 2
+        assert errors == [] and engine.unloads == 1
+
+
+def test_a_warm_up_that_had_not_begun_to_load_leaves_the_replaced_engine_unloaded():
+    engine = unloaded()
+    reader, *_ = make(engine)
+    with reader._engine_lock:  # held as by a reading, so the warm-up waits
+        reader.warm_up()
+        changing = threading.Thread(target=reader.set_engine, args=(FakeEngine(), 300.0))
+        changing.start()
+        assert wait_for(lambda: reader._engine is not engine)
+    changing.join(5)
+    assert not changing.is_alive() and engine.loads == 0 and not engine.loaded
+    reader.shutdown()
+
+
+def test_a_reader_that_is_down_takes_no_other_engine():
+    reader, engine, player = make()
+    reader.shutdown()
+    other = FakeEngine()
+    reader.set_engine(other, 300.0)
+    reader.warm_up()
+    assert reader._engine is engine and other.unloads == 0
+
+
+def test_a_real_worker_that_is_slow_to_be_ready_holds_up_neither_a_change_of_engine_nor_quitting(tmp_path):
+    command = [sys.executable, str(Path(__file__).with_name("fake_voice_worker.py"))]
+    for number, end in enumerate([lambda reader: reader.set_engine(unloaded(), 300.0), Reader.shutdown]):
+        record, errors = tmp_path / f"record{number}.txt", []
+        engine = WorkerEngine([*command, str(record), "slow"], tmp_path / "worker.log")
+        reader, *_ = make(engine, errors=errors)
+        reader.warm_up()
+        reader.start(TWO, 1.3)  # and a reading waiting for the same load
+        assert wait_for(lambda: record.exists(), 10)
+        assert timed(lambda: end(reader)) < 5  # the fake would have taken 30 s
+        reader.shutdown()
+        assert errors == [] and not engine.loaded
+        assert record.read_text(encoding="utf-8").split() == ["start"]  # and no second worker was started

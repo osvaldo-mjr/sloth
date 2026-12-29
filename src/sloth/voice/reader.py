@@ -1,6 +1,6 @@
 """Runs one reading at a time: synthesizes segments a few ahead of the sound, each with the voice of its own language,
-cuts it at once on stop or pause, goes on from the start of the segment a pause cut, and unloads the engine after idle
-time. A reading keeps its place, without its thread, while a word is tried out beside it and when it is left paused
+cuts it at once on stop or pause, goes on from the start of the segment a pause cut, unloads the engine after idle
+time, and changes it for another when told. A reading keeps its place, without its thread, while a word is tried out beside it and when it is left paused
 for the idle time: only a stop or a new reading ends it."""
 
 from __future__ import annotations
@@ -38,12 +38,13 @@ class _Kept:
 
 
 class _Reading:
-    def __init__(self, previous: "_Reading | None", segments: list[Segment], speed: float, voices: dict[str, Voice],
-                 trial: bool) -> None:
+    def __init__(self, previous: "_Reading | None", engine: Any, segments: list[Segment], speed: float,
+                 voices: dict[str, Voice], trial: bool) -> None:
         self.cancel = threading.Event()
         self.finished = False
         self.previous = previous
         self.thread: threading.Thread | None = None
+        self.engine = engine  # the reader's when it began: one that replaces it never speaks for this reading
         self.segments, self.speed, self.voices = segments, speed, voices
         self.trial = trial  # a word tried out beside the reading: never kept, and never ends the reading it interrupts
         # Guarded by Reader._control:
@@ -160,11 +161,33 @@ class Reader:
             reading.paused = False
             self._cancel_idle()
 
+    def set_engine(self, engine: Any, idle_seconds: float) -> None:
+        """Another engine from now on, not loaded here (`warm_up` does it), and the idle time it is kept for. A reading
+        in progress is stopped, a paused or kept one is dropped, and the engine in use is unloaded before this returns.
+        That waits for a segment being synthesized, but not for a load an engine can give up."""
+        with self._control:
+            if self._down:
+                return
+            self._kept = None
+            self._cancel_idle()
+            reading = self._current
+            if reading is not None and not reading.finished:
+                reading.left_paused = False  # what its end would unload is no longer the engine it used
+                self._cancel(reading)
+            old, self._engine = self._engine, engine
+            self._idle_seconds = idle_seconds
+            warm, self._warm = self._warm, None
+        self._give_up(old)
+        with self._engine_lock:
+            old.unload()
+        if warm is not None:
+            warm.join()  # at its last steps, or about to find that its engine is no longer wanted
+
     def warm_up(self) -> None:
         with self._control:
             if self._down or (self._warm is not None and self._warm.is_alive()):
                 return
-            self._warm = threading.Thread(target=self._load, name="sloth-warm-up", daemon=True)
+            self._warm = threading.Thread(target=self._load, args=(self._engine,), name="sloth-warm-up", daemon=True)
             self._warm.start()
 
     def set_voices(self, voices: Mapping[str, Voice]) -> None:
@@ -181,11 +204,20 @@ class Reader:
             if reading is not None and not reading.finished:
                 self._cancel(reading)
             warm = self._warm
+        self._give_up(self._engine)
         for thread in (reading.thread if reading else None, warm):
             if thread is not None:
                 thread.join()
         with self._engine_lock:
             self._engine.unload()
+
+    @staticmethod
+    def _give_up(engine: Any) -> None:
+        """Ends a load in progress of an engine that will not be used again, when the engine can. Without the engine
+        lock, which that load holds."""
+        give_up = getattr(engine, "give_up", None)
+        if give_up is not None:
+            give_up()
 
     # --- call with self._control held ---
 
@@ -195,7 +227,7 @@ class Reader:
         previous = self._current
         if previous is not None and not previous.finished:
             self._cancel(previous)
-        reading = _Reading(previous, segments, speed, voices, trial)
+        reading = _Reading(previous, self._engine, segments, speed, voices, trial)
         self._current = reading
         reading.thread = threading.Thread(target=self._run, args=(reading,), name="sloth-reading", daemon=True)
         reading.thread.start()
@@ -258,15 +290,22 @@ class Reader:
                 return  # cancelled but its thread is still winding down
             self._unload()
 
-    def _load(self) -> None:
+    def _wanted(self, engine: Any) -> bool:
+        with self._control:
+            return engine is self._engine and not self._down
+
+    def _load(self, engine: Any) -> None:
         try:
             with self._engine_lock:
-                self._engine.load()
+                if not self._wanted(engine):
+                    return  # replaced while this waited for the lock: it is unloaded and stays so
+                engine.load()
         except Exception as error:
-            self._on_error(error)
+            if self._wanted(engine):  # a load given up is no failure
+                self._on_error(error)
             return
         with self._control:
-            if not self._active(self._current):
+            if engine is self._engine and not self._active(self._current):
                 self._arm_idle()
 
     def _run(self, reading: _Reading) -> None:
@@ -371,7 +410,7 @@ class Reader:
                         return
                     voice = voices.get(segment.language) or voices["pt"]
                     try:
-                        samples = self._engine.speak(segment.text, speed, voice.name, voice.language)
+                        samples = reading.engine.speak(segment.text, speed, voice.name, voice.language)
                     except NothingToSay:
                         # One unpronounceable segment loses itself, not the reading; its pause still sounds.
                         _log.warning("a segment of %d characters had nothing the voice could say; skipped",
