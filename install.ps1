@@ -1,7 +1,9 @@
 # Installs Sloth for the current user: checks for an NVIDIA card, makes sure uv is there, installs the
 # libraries, downloads and checks the voice files, has the voice say one sentence on the card, turns on "start with
-# Windows", makes the Start menu shortcut and starts the program. Windows PowerShell 5.1, no administrator
-# rights. Running it twice is harmless.
+# Windows", makes the Start menu shortcut and starts the program. When the second voice, Chatterbox, was
+# installed before, it runs that voice's own installer again (voices\chatterbox\install.ps1), so an update
+# reaches both; otherwise it ends by saying that voice exists and how to add it. Windows PowerShell 5.1, no
+# administrator rights. Running it twice is harmless.
 #
 # Every message a person reads is in Portuguese when the user's Windows display language is Portuguese
 # and in English otherwise; SLOTH_LANG set to pt or en overrides that, as it does for the program.
@@ -220,12 +222,37 @@
             $link.Description = T 'Sloth: l&ecirc; em voz alta o texto selecionado' 'Sloth: reads the selected text aloud'
             $link.Save()
 
+            # 7. The second voice, when it was installed before: an update of Sloth updates both. Its installer runs
+            # in a child because it ends with "exit". Sloth is still closed, so the card and the libraries are
+            # free, and a failure there does not undo the install that just ended well.
+            $voiceInstaller = Join-Path $root 'voices\chatterbox\install.ps1'
+            $voiceCommand = 'powershell -ExecutionPolicy Bypass -File "{0}"' -f $voiceInstaller
+            $hasVoice = Test-Path -LiteralPath (Join-Path $root 'voices\chatterbox\.venv')
+            if ($hasVoice) {
+                Say (T 'Atualizando a segunda voz, Chatterbox...' 'Updating the second voice, Chatterbox...')
+                $voiceExit = 1
+                try {
+                    & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $voiceInstaller -NoStart | Out-Host
+                    $voiceExit = $LASTEXITCODE
+                } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow }
+                if ($voiceExit -ne 0) {
+                    Write-Host ''
+                    Write-Host (T 'O Sloth foi instalado, mas a segunda voz, Chatterbox, n&atilde;o p&ocirc;de ser atualizada; o motivo est&aacute; nas linhas acima. Para tentar de novo s&oacute; com ela:' 'Sloth was installed, but the second voice, Chatterbox, could not be updated; the reason is in the lines above. To try again with that voice alone:') -ForegroundColor Yellow
+                    Write-Host "  $voiceCommand" -ForegroundColor Yellow
+                }
+            }
+
             if ($NoStart) {
                 Say (T 'Pronto. O Sloth n&atilde;o foi aberto agora (-NoStart); abra pelo atalho "Sloth" no menu Iniciar.' 'Done. Sloth was not opened now (-NoStart); open it from the "Sloth" shortcut in the Start menu.')
             } else {
                 Say (T 'Abrindo o Sloth...' 'Opening Sloth...')
                 Start-Process -FilePath $pythonw -ArgumentList '-m', 'sloth' -WorkingDirectory $root
                 Say (T 'Pronto. O Sloth est&aacute; na bandeja, perto do rel&oacute;gio. Selecione um texto e aperte o atalho: Ctrl+Shift+Espa&ccedil;o, a menos que voc&ecirc; o tenha mudado nas configura&ccedil;&otilde;es.' 'Done. Sloth is in the tray, near the clock. Select some text and press the shortcut: Ctrl+Shift+Space, unless you changed it in the settings.')
+            }
+            if (-not $hasVoice) {
+                Write-Host ''
+                Say (T 'Existe uma segunda voz, Chatterbox, mais natural e mais pesada (cerca de 8,5 GB no disco e 3 GB livres na placa de v&iacute;deo). Para instal&aacute;-la:' 'There is a second voice, Chatterbox, more natural and heavier (about 8.5 GB on disk and 3 GB free on the graphics card). To add it:')
+                Say "  $voiceCommand"
             }
             return 0
         } catch {
