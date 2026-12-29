@@ -1,11 +1,13 @@
 """The folders the program keeps things in, checked against a fake environment."""
+from pathlib import Path
+
 import pytest
 
 from sloth import paths
 
 
 @pytest.fixture(autouse=True)
-def no_trial(monkeypatch):
+def no_profile(monkeypatch):
     for name in ("SLOTH_PROFILE", "SLOTH_PRONUNCIATIONS"):
         monkeypatch.delenv(name, raising=False)
 
@@ -31,7 +33,7 @@ def test_file_paths_sit_in_the_config_folder_and_are_not_created(tmp_path, monke
 def test_a_profile_folder_takes_the_place_of_both_folders_and_is_created(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
-    profile = tmp_path / "trial" / "profile"
+    profile = tmp_path / "second" / "profile"
     monkeypatch.setenv("SLOTH_PROFILE", str(profile))
     assert paths.config_dir() == profile and profile.is_dir()
     assert paths.config_file() == profile / "config.json"
@@ -61,6 +63,14 @@ def test_the_pronunciations_file_can_be_another_with_or_without_a_profile(tmp_pa
 def test_the_voice_workers_log_sits_beside_the_programs(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert paths.voice_worker_log() == tmp_path / "Sloth" / "voice-worker.log"
+
+
+def test_the_second_voice_has_its_program_in_the_project_and_its_weights_beside_the_models(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    project = Path(__file__).resolve().parents[1]
+    assert paths.chatterbox_program_dir() == project / "voices" / "chatterbox"
+    assert paths.chatterbox_weights_dir() == paths.models_dir() / "chatterbox"
+    assert not paths.chatterbox_weights_dir().exists()  # made by the download, not by asking where it is
 
 
 def test_a_copy_with_a_profile_goes_by_a_name_of_its_own_the_same_at_every_start(tmp_path, monkeypatch):

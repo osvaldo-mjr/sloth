@@ -1,8 +1,8 @@
-"""Where the program keeps its settings, its files, its logs and its model files, the folders created on demand, and
-the name that tells a copy with other folders from the usual one.
+"""Where the program keeps its settings, its files, its logs, its model files and the second voice, the folders created
+on demand, and the name that tells a copy with other folders from the usual one.
 
-Two environment variables, for the trial of a second voice (`trial.py`), move them: `SLOTH_PROFILE` is one folder in
-place of both usual ones, and `SLOTH_PRONUNCIATIONS` a pronunciations file in place of the folder's own.
+Two environment variables are a way to run a second copy with its own folder: `SLOTH_PROFILE` is one folder in place of
+both usual ones, and `SLOTH_PRONUNCIATIONS` a pronunciations file in place of the folder's own.
 """
 import os
 import zlib
@@ -42,13 +42,23 @@ def models_dir() -> Path:
     return folder
 
 
+def chatterbox_program_dir() -> Path:
+    """The second voice's own program, with its environment: in the project's folder, from which Sloth runs."""
+    return Path(__file__).resolve().parents[2] / "voices" / "chatterbox"
+
+
+def chatterbox_weights_dir() -> Path:
+    """The second voice's weights and its reference clip. Not created here: without the voice there is no folder."""
+    return models_dir() / "chatterbox"
+
+
 def log_file() -> Path:
     """sloth.log, with sloth.log.1 and sloth.log.2 beside it once it has rotated. It never holds the text read."""
     return _local_dir() / "sloth.log"
 
 
 def voice_worker_log() -> Path:
-    """What the trial's voice process writes to its stderr."""
+    """What the second voice's process writes to its stderr."""
     return _local_dir() / "voice-worker.log"
 
 

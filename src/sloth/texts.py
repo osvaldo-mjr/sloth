@@ -154,10 +154,12 @@ SENTENCES: dict[str, Both] = {
     "KEYS_COPY_CHORD": Both(pt="{shortcut} é o que o Sloth aperta para copiar a seleção, então não pode ser um atalho.",
                             en="{shortcut} is what Sloth presses to copy the selection, so it cannot be a shortcut."),
 
-    # Downloading the voice's files (`python -m sloth.models`, run by the installer)
+    # Downloading a voice's files (`python -m sloth.models`, run by the installers)
     "MODELS_IN_PLACE": Both(pt="Os arquivos do modelo já estão no lugar.", en="The model files are already in place."),
     "MODELS_DOWNLOADING": Both(pt="Baixando {name} ({megabytes} MB)…", en="Downloading {name} ({megabytes} MB)..."),
     "MODELS_CHECKED": Both(pt="Conferido.", en="Checked."),
+    "MODELS_UNKNOWN": Both(pt="Não conheço \"{name}\". Rode sem nada depois de sloth.models, ou com chatterbox.",
+                           en="I do not know \"{name}\". Run it with nothing after sloth.models, or with chatterbox."),
     "MODELS_MISMATCH": Both(pt="O arquivo {name} chegou diferente do esperado e foi descartado.",
                             en="The file {name} did not arrive as expected and was discarded."),
 
