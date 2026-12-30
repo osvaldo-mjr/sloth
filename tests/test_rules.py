@@ -417,8 +417,8 @@ def test_a_realistic_english_paragraph_is_cleaned_whole():
                '"we will not raise the price again" at 15:30.')
     assert clean(written, "en") == (
         "Release notes — The update ships on December 25, 2026 at 3:30 PM and costs 9000 dollars and 50 cents, "
-        "open parenthesis, about 8500 euros, close parenthesis, per seat; see link example.com, the team said, quote, "
-        "we will not raise the price again, end quote, at 15:30.")
+        "open parenthesis, about 8500 euros, close parenthesis, per seat; see link example.com, the team said "
+        '"we will not raise the price again" at 15:30.')
 
 
 def test_the_language_is_portuguese_when_none_is_given():

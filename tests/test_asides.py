@@ -1,11 +1,11 @@
-"""Pins how `clean` says parentheses and quotations in words, what it leaves as written, what it does with a dash, and
+"""Pins how `clean` says parentheses in words, that it never says quotation marks, what it does with a dash, and
 that a line of 100,000 characters of any of them is cleaned in time."""
 
 import time
 
 import pytest
 
-from sloth.speech.asides import parentheses_in_words, quotations_in_words
+from sloth.speech.asides import parentheses_in_words
 from sloth.speech.rules import clean
 
 # -- parentheses -----------------------------------------------------------------------------------------------------
@@ -97,28 +97,21 @@ def test_an_aside_after_an_opening_quotation_mark_has_no_comma_before_it():
 # -- quotation marks -------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("written, spoken", [
-    ('Ela disse "pode construir isso agora" e saiu.',
-     "Ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu."),
-    ("Ela disse “pode construir isso agora” e saiu.", "Ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu."),
-    ("Ela disse «pode construir isso agora» e saiu.", "Ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu."),
-    ("Ela disse 'pode construir isso agora' e saiu.", "Ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu."),
-    ("Ela disse ‘pode construir isso agora’ e saiu.", "Ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu."),
-    ('Ela disse: "pode construir isso agora".', "Ela disse: abre aspas, pode construir isso agora, fecha aspas."),
-    ('"Pode construir isso agora", disse ela.', "Abre aspas, Pode construir isso agora, fecha aspas, disse ela."),
+@pytest.mark.parametrize("written", [
+    'Ela disse "pode construir isso agora" e saiu.',
+    "Ela disse “pode construir isso agora” e saiu.",
+    "Ela disse «pode construir isso agora» e saiu.",
+    "Ela disse 'pode construir isso agora' e saiu.",
+    "Ela disse ‘pode construir isso agora’ e saiu.",
+    'Ela disse: "pode construir isso agora".',
+    '"Pode construir isso agora", disse ela.',
+    'Ele disse: "Vamos embora agora. Já é tarde." Depois saiu.',
+    'Clique em "Salvar e sair já" agora',
+    "Disse “ele falou ‘pode construir isso agora’ ontem” e saiu",
 ])
-def test_a_quotation_of_four_words_or_more_is_announced(written, spoken):
-    assert clean(written) == spoken
-
-
-def test_a_quotation_of_a_full_sentence_with_its_own_full_stop():
-    assert clean('Ele disse: "Vamos embora agora. Já é tarde." Depois saiu.') == (
-        "Ele disse: abre aspas, Vamos embora agora. Já é tarde. Fecha aspas. Depois saiu.")
-
-
-def test_three_words_between_marks_are_a_term_and_four_are_a_quotation():
-    assert clean('Clique em "Salvar e sair" agora') == 'Clique em "Salvar e sair" agora'
-    assert clean('Clique em "Salvar e sair já" agora') == "Clique em, abre aspas, Salvar e sair já, fecha aspas, agora"
+def test_a_quotation_is_never_announced_however_long(written):
+    """The owner, 2026-12-30: "abre aspas e fecha aspas não faz sentido"; only the parenthesis is worth its words."""
+    assert clean(written) == written
 
 
 def test_a_short_term_between_marks_is_as_written():
@@ -126,33 +119,17 @@ def test_a_short_term_between_marks_is_as_written():
     assert clean("A palavra ‘casa’ existe.") == "A palavra ‘casa’ existe."
 
 
-def test_straight_marks_that_are_inches_or_an_apostrophe_are_no_marks():
+def test_straight_marks_that_are_inches_or_an_apostrophe_are_as_written():
     assert clean('Uma tela de 15" e outra de 17" aqui') == 'Uma tela de 15" e outra de 17" aqui'
     assert clean("A gota d'água não é a que o rio traz hoje") == "A gota d'água não é a que o rio traz hoje"
-    assert clean("I don't think so, but she doesn't know") == "I don't think so, but she doesn't know"
     assert clean("Os cães' donos e os gatos' donos moram aqui") == "Os cães' donos e os gatos' donos moram aqui"
 
 
-def test_a_word_group_of_apostrophes_still_counts_as_a_quotation():
-    # The apostrophes inside words are no marks, so these two are the pair, and `d'água` is one word.
-    assert clean("Disse 'a gota d'água caiu' ontem") == "Disse, abre aspas, a gota d'água caiu, fecha aspas, ontem"
-
-
-def test_a_mark_with_no_partner_is_left_as_written():
-    assert clean('Ela disse "pode construir isso agora e saiu.') == 'Ela disse "pode construir isso agora e saiu.'
-    assert clean("Ela disse pode construir isso agora” e saiu.") == "Ela disse pode construir isso agora” e saiu."
-
-
-def test_quotation_marks_inside_parentheses_and_the_reverse():
+def test_an_aside_is_announced_inside_a_quotation_and_around_one():
     assert clean('Veja ("pode construir isso agora") ali') == (
-        "Veja, abre parênteses, abre aspas, pode construir isso agora, fecha aspas, fecha parênteses, ali")
+        'Veja, abre parênteses, "pode construir isso agora", fecha parênteses, ali')
     assert clean('Ele disse "veja (o arquivo novo) agora mesmo" e foi') == (
-        "Ele disse, abre aspas, veja, abre parênteses, o arquivo novo, fecha parênteses, agora mesmo, fecha aspas, e foi")
-
-
-def test_a_quotation_inside_a_quotation_is_announced_twice():
-    assert clean("Disse “ele falou ‘pode construir isso agora’ ontem” e saiu") == (
-        "Disse, abre aspas, ele falou, abre aspas, pode construir isso agora, fecha aspas, ontem, fecha aspas, e saiu")
+        'Ele disse "veja, abre parênteses, o arquivo novo, fecha parênteses, agora mesmo" e foi')
 
 
 # -- dashes ----------------------------------------------------------------------------------------------------------
@@ -182,7 +159,7 @@ def test_hyphens_ranges_and_unspaced_dashes_are_never_touched():
 
 
 # -- in an English passage --------------------------------------------------------------------------------------------
-# The same rule with other words: what is an aside, four words for a quotation and the commas are not the language's.
+# The same rule with other words: what is an aside and the commas are not the language's.
 
 
 @pytest.mark.parametrize("written, spoken", [
@@ -202,15 +179,14 @@ def test_what_is_not_an_aside_is_left_as_written_in_english_too(text):
     assert clean(text, "en") == text
 
 
-@pytest.mark.parametrize("written, spoken", [
-    ('She said "you can build it now" and left.', "She said, quote, you can build it now, end quote, and left."),
-    ("She said “you can build it now” and left.", "She said, quote, you can build it now, end quote, and left."),
-    ('"You can build it now", she said.', "Quote, You can build it now, end quote, she said."),
-    ('He said: "Let us go now. It is late." Then he left.',
-     "He said: quote, Let us go now. It is late. End quote. Then he left."),
+@pytest.mark.parametrize("written", [
+    'She said "you can build it now" and left.',
+    "She said “you can build it now” and left.",
+    '"You can build it now", she said.',
+    'He said: "Let us go now. It is late." Then he left.',
 ])
-def test_a_quotation_of_four_words_or_more_is_announced_in_english(written, spoken):
-    assert clean(written, "en") == spoken
+def test_a_quotation_is_never_announced_in_english_either(written):
+    assert clean(written, "en") == written
 
 
 def test_three_words_between_marks_are_a_term_in_english_too():
@@ -218,11 +194,9 @@ def test_three_words_between_marks_are_a_term_in_english_too():
     assert clean("I don't think it's the dogs' owners", "en") == "I don't think it's the dogs' owners"
 
 
-def test_the_words_of_an_aside_and_a_quotation_are_portuguese_unless_others_are_given():
+def test_the_words_of_an_aside_are_portuguese_unless_others_are_given():
     assert parentheses_in_words("o arquivo (config.json) aqui") == (
         "o arquivo, abre parênteses, config.json, fecha parênteses, aqui")
-    assert quotations_in_words('ela disse "pode construir isso agora" e saiu') == (
-        "ela disse, abre aspas, pode construir isso agora, fecha aspas, e saiu")
     assert parentheses_in_words("o arquivo (config.json) aqui", "open parenthesis", "close parenthesis") == (
         "o arquivo, open parenthesis, config.json, close parenthesis, aqui")
 

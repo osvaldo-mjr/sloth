@@ -1,14 +1,17 @@
-"""Says the marks that set a passage apart from the sentence around it: a parenthesis and a quotation are announced in
-words, as a person dictating does, and a dash is kept as the breath it already is.
+"""Says the marks that set a passage apart from the sentence around it: a parenthesis is announced in words, as a person
+dictating does, and a dash is kept as the breath it already is. Quotation marks are left as written and never said.
 
-The words are an argument, Portuguese by default ("abre parênteses", "abre aspas") and English for an English passage
-("open parenthesis", "quote"); everything else, what is an aside, how many words make a quotation and where the commas
-go, is one rule for both languages.
+The words are an argument, Portuguese by default ("abre parênteses") and English for an English passage ("open
+parenthesis"); everything else, what is an aside and where the commas go, is one rule for both languages.
 
 The voice cannot lower its tone for an aside the way a person reading aloud does, so without a word nothing tells the
 listener that one began or ended. The commas around the words are the breath. Each step works on one cleaned line,
 which is what "the same paragraph" means for a mark that has to find its partner, and each costs one walk over the
 line: a mark is paired once, from a stack, and no step looks back along the text from a mark.
+
+A quotation of four words or more was announced too, as "abre aspas ... fecha aspas", from 2026-12-23 to 2026-12-30,
+when the owner found that it made no sense in what he reads: there the marks are around a term, an example or his own
+words given back, far more often than around something somebody said.
 
 The dash is measured and not guessed. On 2026-12-23, `pf_dora` at speed 1.3 was given "O leitor — que roda na placa —
 ficou rápido." written with an em dash, with commas and with nothing. The em dash and the commas came out 2.05 s long
@@ -138,62 +141,6 @@ def parentheses_in_words(text: str, opening: str = "abre parênteses", closing: 
     """`O arquivo (config.json) fica aqui.` is `O arquivo, abre parênteses, config.json, fecha parênteses, fica aqui.`
     `opening` and `closing` are the words said in place of the two marks."""
     marks = _parenthesis_marks(text, opening, closing) if "(" in text else {}
-    return _wrap(text, marks) if marks else text
-
-
-# -- quotation marks -------------------------------------------------------------------------------------------------
-
-_QUOTE = re.compile("[\"“”«»'‘’]")
-_FAMILY = {'"': "double", "“": "double", "”": "double", "«": "guillemet", "»": "guillemet", "'": "single",
-           "‘": "single", "’": "single"}
-_BEFORE_OPENING = "([{—–"
-_AFTER_CLOSING = ".,;:!?…)]}—–"
-_WORD = re.compile(r"\w+(?:['’-]\w+)*")  # `d'água`, `don't` and `guarda-chuva` are one word each
-_MOST_WORDS_NOT_QUOTED = 3  # three words are a term or a name; four are said by somebody
-
-
-def _quote_marks(text: str, opening: str, closing: str) -> _Marks:
-    """The pairs that wrap four words or more. A straight mark opens where a word could begin and closes where one has
-    ended, so an apostrophe inside a word is no mark, and `15"` closes nothing because nothing is open."""
-    starts = [0] * (len(text) + 1)
-    for word in _WORD.finditer(text):
-        starts[word.start() + 1] = 1
-    words_before = list(accumulate(starts))  # words begun in text[:index]
-    marks: _Marks = {}
-    stack: list[tuple[int, str]] = []
-    open_count = {family: 0 for family in set(_FAMILY.values())}
-    for match in _QUOTE.finditer(text):
-        index, mark = match.start(), match.group()
-        family = _FAMILY[mark]
-        before = text[index - 1] if index else ""
-        after = text[index + 1] if index + 1 < len(text) else ""
-        straight = mark in "\"'"
-        # `“` and `«` are marks wherever they stand; the others must stand where a word begins or has ended, because
-        # `'` and `’` are also an apostrophe, and `"` is also an inch.
-        can_open = mark in "“«" or (mark in "‘" or straight) and bool(after) and not after.isspace() and (
-            mark == "‘" or not before or before.isspace() or before in _BEFORE_OPENING)
-        word_ended = bool(before) and not before.isspace() and (
-            not after or after.isspace() or after in _AFTER_CLOSING)
-        can_close = mark in "”»" or (mark == "’" or straight) and word_ended
-        if open_count[family] and can_close:
-            while stack[-1][1] != family:
-                open_count[stack.pop()[1]] -= 1
-            opened, _ = stack.pop()
-            open_count[family] -= 1
-            if words_before[index] - words_before[opened + 1] > _MOST_WORDS_NOT_QUOTED:
-                marks[opened] = (True, opening)
-                marks[index] = (False, closing)
-        elif can_open:
-            stack.append((index, family))
-            open_count[family] += 1
-    return marks
-
-
-def quotations_in_words(text: str, opening: str = "abre aspas", closing: str = "fecha aspas") -> str:
-    """`Ela disse "pode construir agora" e saiu.` is `Ela disse, abre aspas, pode construir agora, fecha aspas, e
-    saiu.` A word, a button's name or a term between marks stays as written. `opening` and `closing` are the words
-    said in place of the two marks."""
-    marks = _quote_marks(text, opening, closing) if _QUOTE.search(text) else {}
     return _wrap(text, marks) if marks else text
 
 

@@ -7,8 +7,8 @@ rest is read right by the English phonemizer as it is written. What counts as an
 both, in `money_and_dates.py`, and only the words differ.
 
 `clean` runs an ordered list of small named steps, one list per language in `_STEPS`, the steps that take things out
-shared by both. A rule is added as one function in a list and one test line. The last three steps, which say
-parentheses, quotations and dashes, live in `asides.py` and are listed here in their order.
+shared by both. A rule is added as one function in a list and one test line. The last two steps, which say
+parentheses and dashes, live in `asides.py` and are listed here in their order.
 """
 
 import re
@@ -17,7 +17,7 @@ from functools import partial
 from typing import NamedTuple
 
 from sloth.speech import english
-from sloth.speech.asides import dashes_as_breaths, parentheses_in_words, quotations_in_words
+from sloth.speech.asides import dashes_as_breaths, parentheses_in_words
 from sloth.speech.money_and_dates import (BILLION, BRL, CLOCK, EUR, GBP, MILLION, MOST_DIGITS, NUMBER_START, THOUSAND,
                                           TRILLION, USD, Amount, amounts_said, clock_value, dates_said,
                                           thousands_digits)
@@ -378,8 +378,7 @@ _STEPS = {
         _sizes_to_words,
         _numbers_as_said,
         _times_to_words,
-        dashes_as_breaths,  # the three below run last: they put words and commas around what the rules above have read
-        quotations_in_words,
+        dashes_as_breaths,  # the two below run last: they put words and commas around what the rules above have read
         parentheses_in_words,
         _nothing_to_say,
     ),
@@ -390,7 +389,6 @@ _STEPS = {
         english.amounts_to_words,
         english.dates_to_words,
         dashes_as_breaths,
-        partial(quotations_in_words, opening=english.QUOTE, closing=english.END_QUOTE),
         partial(parentheses_in_words, opening=english.OPEN_PARENTHESIS, closing=english.CLOSE_PARENTHESIS),
         _nothing_to_say,
     ),

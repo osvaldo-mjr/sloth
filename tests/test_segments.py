@@ -136,8 +136,8 @@ def test_a_pronunciation_is_applied_to_what_an_aside_holds_and_to_its_plural():
 
 def test_a_quotation_of_a_whole_sentence_is_cut_where_its_sentences_end():
     assert prepare(None, 'Ele disse: "Vamos embora. Já é tarde." Depois saiu.', {}) == [
-        S("Ele disse:", P.SENTENCE), S("abre aspas, Vamos embora.", P.SENTENCE), S("Já é tarde.", P.SENTENCE),
-        S("Fecha aspas.", P.SENTENCE), S("Depois saiu.", P.END)]
+        S("Ele disse:", P.SENTENCE), S('"Vamos embora.', P.SENTENCE), S('Já é tarde."', P.SENTENCE),
+        S("Depois saiu.", P.END)]
 
 
 @pytest.mark.parametrize("unit", ["(a ", ") ", '"a b c d ', '" ', "(a (b ", "a) ", "“a ”", " – ", "(" * 7, ") " * 3])

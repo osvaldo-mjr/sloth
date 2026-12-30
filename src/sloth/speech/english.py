@@ -1,5 +1,5 @@
 """The English words of the cleaning: how an English passage says an amount of money and a date, and the words that
-announce an aside and a quotation. What counts as an amount, a date, an aside or a quotation is not decided here: it is
+announce an aside. What counts as an amount, a date or an aside is not decided here: it is
 the Portuguese rules' own mechanism, in `money_and_dates.py` and `asides.py`, given these words.
 
 The number of an amount is left in plain digits, because the English phonemizer reads them right at every size: on
@@ -14,7 +14,6 @@ from sloth.speech.money_and_dates import (BILLION, BRL, EUR, GBP, MILLION, THOUS
                                           amounts_said, clock_value, dates_said)
 
 OPEN_PARENTHESIS, CLOSE_PARENTHESIS = "open parenthesis", "close parenthesis"
-QUOTE, END_QUOTE = "quote", "end quote"
 
 
 class _Currency(NamedTuple):
