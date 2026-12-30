@@ -124,4 +124,7 @@ def main(arguments: Sequence[str] = (), folder: Callable[[], Path] | None = None
 
 
 if __name__ == "__main__":
+    from sloth.win import console
+
+    console.write_as_the_console_reads()  # the installer shows these lines, read from a pipe
     sys.exit(main(sys.argv[1:]))

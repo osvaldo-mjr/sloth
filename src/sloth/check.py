@@ -45,8 +45,11 @@ def run(make_engine: Callable[[], object] = _engine, out: TextIO | None = None) 
 
 def main() -> int:
     from sloth import logfile, paths
+    from sloth.win import console
 
-    sys.stdout.reconfigure(errors="replace")  # a message the console's code page cannot show must not end the check
+    # The installer shows the failure's line, read from a pipe; a letter its page lacks must not end the check.
+    console.write_as_the_console_reads()
+    sys.stdout.reconfigure(errors="replace")
     logfile.set_up(paths.log_file(), None)  # the libraries' log lines go to the file, never to the installer's window
     return run()
 
