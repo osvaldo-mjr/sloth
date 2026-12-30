@@ -1,5 +1,7 @@
 # Sloth
 
+<img src="src/sloth/data/icon/sloth-128.png" width="96" height="96" alt="Sloth's icon: a sloth asleep on a wave of sound">
+
 Reads aloud the text you select with a neural voice (Kokoro) that runs on an NVIDIA graphics card: Brazilian Portuguese in the voice Dora, and a passage written in English in an English voice, Heart to start with. A second voice, Chatterbox, more natural and much heavier on the card, can be added (see "A second voice: Chatterbox" below). You select text in any program, press **Ctrl+Shift+Space** and listen; press it again to stop.
 
 **Free, as is, no warranty.**
@@ -253,7 +255,7 @@ This list is only a courtesy: each project's own license applies, not what is wr
 | pystray | the tray icon | LGPL-3.0 |
 | tkinter and Tcl/Tk, which come with Python | the pronunciations and shortcuts windows | PSF License; Tcl/Tk's own BSD-style license |
 | sounddevice | playing the sound | MIT |
-| Pillow | drawing the icon | MIT-CMU (HPND) |
+| Pillow | opening the icon's image | MIT-CMU (HPND) |
 
 And, only when the second voice is added:
 

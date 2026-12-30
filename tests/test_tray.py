@@ -1,10 +1,10 @@
-"""The tray menu as data, the files its entries open, and the icon, without a real tray."""
+"""The tray menu as data and the files its entries open, without a real tray."""
 
 import pytest
 
 from sloth import texts
 from sloth.config import CHATTERBOX, KOKORO, Settings
-from sloth.tray import (SPEEDS, MenuEntry, Tray, draw_icon, menu_entries, open_last_reading, open_pronunciations,
+from sloth.tray import (SPEEDS, TRAY_ICON, MenuEntry, Tray, menu_entries, open_last_reading, open_pronunciations,
                         open_settings, pystray_items, refreshed_when_opened)
 
 
@@ -233,9 +233,13 @@ def test_a_menu_that_cannot_be_built_again_does_not_end_the_icon():
     assert icon.shown
 
 
-def test_notices_before_the_icon_are_kept_and_the_icon_is_drawn():
+def test_notices_before_the_icon_are_kept():
     tray = Tray()
     tray.notify("cedo")
     assert tray._waiting == ["cedo"]
-    image = draw_icon()
-    assert image.size == (64, 64) and image.getpixel((32, 32))[3] == 255
+
+
+def test_the_tray_is_given_the_small_drawing_at_the_size_the_library_loads():
+    from sloth.icon import SMALL
+
+    assert TRAY_ICON == 32 and TRAY_ICON in SMALL

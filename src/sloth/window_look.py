@@ -85,15 +85,15 @@ def bring_to_front(toplevel) -> None:
 
 
 def _icons(master, scale: float) -> list:
-    """The tray's icon at the window's two sizes, small and large."""
+    """Sloth's icon at the window's two sizes, small and large."""
     import tkinter as tk
 
-    from sloth.tray import draw_icon
+    from sloth.icon import icon_image
 
     images = []
     for size in (16, 32):
         buffer = io.BytesIO()
-        draw_icon(max(round(size * scale), 16)).save(buffer, format="PNG")
+        icon_image(max(round(size * scale), 16)).save(buffer, format="PNG")
         images.append(tk.PhotoImage(master=master, data=base64.b64encode(buffer.getvalue()).decode("ascii"),
                                     format="png"))
     return images

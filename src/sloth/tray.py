@@ -1,7 +1,7 @@
 """The tray icon and its menu: the menu as plain data that can be tested, and pystray as the thin shell that shows it.
 
 Also what three entries open in the editor (the pronunciations file and the settings file only when the window that
-entry opens cannot be drawn), and the icon, drawn in code, which those windows wear too.
+entry opens cannot be drawn).
 """
 
 from __future__ import annotations
@@ -15,9 +15,13 @@ from pathlib import Path
 
 from sloth import texts
 from sloth.config import CHATTERBOX, KOKORO, Settings
+from sloth.icon import icon_image
 
 _log = logging.getLogger(__name__)
 _RIGHT_BUTTON_UP = 0x0205  # the message the icon opens its menu on
+# The size the tray library asks Windows to load, which then scales it down to the tray's own: so the tray shows the
+# small drawing, made for that size, and not the large one shrunk.
+TRAY_ICON = 32
 SPEEDS = tuple(round(1.0 + step / 10, 1) for step in range(11))
 
 
@@ -116,21 +120,6 @@ def open_last_reading(path: Path, notify: Callable[[str], None], opener: Callabl
         notify(texts.CANNOT_OPEN)
 
 
-def draw_icon(size: int = 64):
-    """A plain rounded square with an S, drawn in code."""
-    from PIL import Image, ImageDraw, ImageFont
-
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((2, 2, size - 3, size - 3), radius=size // 4, fill=(46, 125, 90, 255))
-    try:
-        font = ImageFont.truetype("arialbd.ttf", int(size * 0.62))
-    except OSError:
-        font = ImageFont.load_default(int(size * 0.62))
-    draw.text((size / 2, size / 2), "S", fill=(255, 255, 255, 255), font=font, anchor="mm")
-    return image
-
-
 def pystray_items(entries: Sequence[MenuEntry]) -> Iterator:
     """The entries as the tray library's own. A submenu always opens, even when its one line cannot be pressed: that
     line is there to be read."""
@@ -206,7 +195,7 @@ class Tray:
         import pystray
 
         menu = pystray.Menu(lambda: pystray_items(self._menu_source()))
-        icon = refreshed_when_opened(pystray.Icon)("Sloth", draw_icon(), texts.TITLE, menu)
+        icon = refreshed_when_opened(pystray.Icon)("Sloth", icon_image(TRAY_ICON), texts.TITLE, menu)
 
         def ready(icon) -> None:
             icon.visible = True

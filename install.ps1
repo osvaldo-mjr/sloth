@@ -220,6 +220,8 @@
             $link.Arguments = '-m sloth'
             $link.WorkingDirectory = $root
             $link.Description = T 'Sloth: l&ecirc; em voz alta o texto selecionado' 'Sloth: reads the selected text aloud'
+            # Without this the shortcut wears the icon of the program it starts, which is Python's.
+            $link.IconLocation = (Join-Path $root 'src\sloth\data\icon\sloth.ico') + ',0'
             $link.Save()
 
             # 7. The second voice, when it was installed before: an update of Sloth updates both. Its installer runs
