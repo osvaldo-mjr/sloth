@@ -1,5 +1,16 @@
 """Plays samples (and silences) through the sound device in short blocks, so a stop from any thread, for good or for a
-pause, cuts the sound within 0.1 s and gives the device back."""
+pause, is seen within one block; what the device already holds is then heard out and the device is given back: 222 to
+254 ms from the stop, timed over four stops of a stream of silence on a USB headset on 2026-12-30.
+
+A stream is only ever touched by one thread at a time. A stop used to abort the stream from its own thread while the
+reading's thread was inside a write, and at every stop the person heard a deafening noise in a USB headset (reported
+on 2026-12-30). The library does not allow it, and on Windows its abort does not even end that write: it resets the
+device while the write goes on queueing sound, and the writer then reset it again and closed it. So a stop only marks
+the stream as no longer wanted; the thread that is writing ends it when its write returns, and a stream nobody is
+writing to is ended by whoever takes it away.
+
+A stream is ended by stopping it, which is how a reading that ends by itself has always given the device back. An
+abort is kept for a stream whose write failed."""
 
 from __future__ import annotations
 
@@ -10,7 +21,7 @@ import numpy as np
 
 from sloth.voice.engine import SAMPLE_RATE
 
-BLOCK = 2400
+BLOCK = 1200  # 0.05 s: the longest a stop waits for the write in flight
 
 
 def _open_device_stream(sample_rate: int) -> Any:
@@ -44,21 +55,35 @@ class Player:
                 self._stream = stream
                 self._writing = True
                 return stream
-        self._discard(stream)
+        self._end(stream)
         return None
 
     def _release(self, stream: Any, failed: bool) -> None:
-        """The write is over. The writer closes the stream when it failed or when stop detached it meanwhile."""
+        """The write is over. The writer drops the stream when the write failed, and ends it when a stop detached it
+        meanwhile."""
         with self._lock:
             self._writing = False
             detached = self._stream is not stream
             if failed and not detached:
                 self._stream = None
-        if failed or detached:
+        if failed:
             self._discard(stream)
+        elif detached:
+            self._end(stream)
+
+    @staticmethod
+    def _end(stream: Any) -> None:
+        """Stops the stream, which waits for what it holds to be heard, and closes it. Only for a stream no other
+        thread can reach."""
+        for step in (stream.stop, stream.close):
+            try:
+                step()
+            except Exception:
+                pass
 
     @staticmethod
     def _discard(stream: Any) -> None:
+        """For a stream whose write failed: there is nothing to hear out, and stopping it could wait on a dead device."""
         for step in (stream.abort, stream.close):
             try:
                 step()
@@ -88,21 +113,13 @@ class Player:
         return self._write(np.zeros(self._rate * ms // 1000, dtype=np.float32))
 
     def _detach(self) -> None:
-        """Take the stream away from the writer and abort it; close it here only when no write is in flight."""
+        """Take the stream away from the writer. One inside a write is left alone: its writer ends it when that write
+        returns. One nobody is writing to is ended here, and no writer can reach it any more."""
         with self._lock:
             stream, self._stream = self._stream, None
             writing = self._writing
-        if stream is None:
-            return
-        try:
-            stream.abort()
-        except Exception:
-            pass
-        if not writing:
-            try:
-                stream.close()
-            except Exception:
-                pass
+        if stream is not None and not writing:
+            self._end(stream)
 
     def stop(self) -> None:
         self._stopped.set()
@@ -110,12 +127,12 @@ class Player:
 
     def resume(self) -> None:
         """Lets the next write sound again, on a fresh stream. Called by the thread that writes, once its cut write has
-        returned. A resume while that write is still in flight lets it carry on from the middle of its samples, or
-        raises the abort's error out of it as if the device had failed."""
+        returned. A resume while that write is still in flight lets it carry on from the middle of its samples."""
         self._stopped.clear()
 
     def close(self) -> None:
-        """Gives the sound device back at once, dropping what it still holds. A later play opens a fresh stream."""
+        """Gives the sound device back, as a stop does, without stopping the player: a later play opens a fresh
+        stream."""
         self._detach()
 
     def drain(self) -> None:

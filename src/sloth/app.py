@@ -118,7 +118,7 @@ class ShortTone:
                 player.resume()
                 player.play(beep_samples())
             finally:
-                player.drain()  # not close: that aborts the stream and cuts what the device has not played yet
+                player.drain()  # the stream is stopped, which waits for the tone to be heard, and closed
         except Exception:
             _log.warning("the short sound could not be played", exc_info=True)
         finally:
