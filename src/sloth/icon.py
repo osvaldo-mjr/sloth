@@ -8,9 +8,15 @@ them the PNG at each size Windows asks for and `sloth.ico`; here a size is answe
 from __future__ import annotations
 
 from importlib.resources import files
+from pathlib import Path
 
 SMALL = (16, 20, 24, 32, 40)  # made from sloth-small.svg
 LARGE = (48, 64, 128, 256)  # made from sloth.svg
+
+
+def icon_file(size: int) -> Path:
+    """The PNG made at `size`, one of SMALL or LARGE, for what takes a path and not an image."""
+    return Path(str(files("sloth").joinpath("data", "icon", f"sloth-{size}.png")))
 
 
 def icon_image(size: int):
@@ -20,6 +26,6 @@ def icon_image(size: int):
 
     sizes = SMALL + LARGE
     made = next((candidate for candidate in sizes if candidate >= size), sizes[-1])
-    with Image.open(files("sloth").joinpath("data", "icon", f"sloth-{made}.png")) as file:
+    with Image.open(icon_file(made)) as file:
         image = file.convert("RGBA")
     return image if made == size else image.resize((size, size), Image.Resampling.LANCZOS)

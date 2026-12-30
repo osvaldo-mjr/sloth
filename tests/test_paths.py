@@ -82,3 +82,7 @@ def test_a_copy_with_a_profile_goes_by_a_name_of_its_own_the_same_at_every_start
         names.append(paths.instance_name())
     assert names[0] == names[1] != names[2]  # Windows takes `One` and `one` for the same folder
     assert all(name.startswith("Local\\Sloth-") and name.count("\\") == 1 for name in names)
+
+
+def test_the_launcher_sits_at_the_top_of_the_projects_folder():
+    assert paths.launcher() == Path(paths.__file__).resolve().parents[2] / "Sloth.exe"

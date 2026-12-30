@@ -201,30 +201,62 @@
                 Stop-Install (T 'o teste da voz falhou' 'the voice test failed') (T 'A linha acima diz o motivo. Rode o comando de novo; se repetir, avise em github.com/osvaldo-mjr/sloth.' 'The line above says why. Run the command again; if it happens again, report it at github.com/osvaldo-mjr/sloth.')
             }
 
-            # 6. Start with Windows, the Start menu shortcut, and the program itself.
+            # 6. The name Sloth, where Windows would say Python, the program that runs it. For the list of apps
+            # that start with Windows and for the shortcut, Sloth.exe: a launcher made here, with the C# compiler
+            # that comes with Windows, which only opens Sloth. Without a compiler, or if making it fails, everything
+            # opens through pythonw as before. For the notices, a name Windows is told once.
+            $pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
+            if (-not (Test-Path -LiteralPath $pythonw)) {
+                Stop-Install ((T 'n&atilde;o encontrei {0}' 'I could not find {0}') -f $pythonw) (T 'Rode o comando de novo.' 'Run the command again.')
+            }
+            $icon = Join-Path $root 'src\sloth\data\icon\sloth.ico'
+            $launcher = Join-Path $root 'Sloth.exe'
+            Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
+            $csc = @('Framework64', 'Framework') |
+                ForEach-Object { Join-Path $env:WINDIR "Microsoft.NET\$_\v4.0.30319\csc.exe" } |
+                Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if ($csc) {
+                Say (T 'Criando o Sloth.exe...' 'Making Sloth.exe...')
+                try {
+                    & $csc /nologo /target:winexe /optimize+ "/win32icon:$icon" "/out:$launcher" (Join-Path $root 'src\sloth\data\launcher.cs') | Out-Host
+                    if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue }
+                } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow }
+            }
+            $hasLauncher = Test-Path -LiteralPath $launcher
+            if (-not $hasLauncher) {
+                Write-Host (T 'N&atilde;o consegui criar o Sloth.exe. O Sloth funciona igual; s&oacute; que o Windows vai mostrar "Python" na lista de aplicativos que abrem com ele.' 'I could not make Sloth.exe. Sloth works the same; only Windows will show "Python" in its list of startup apps.') -ForegroundColor Yellow
+            }
+            uv run --no-sync python -c "from sloth.win import identity; identity.register()" | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host (T 'N&atilde;o consegui dizer ao Windows o nome do Sloth. Ele funciona igual; s&oacute; que os avisos v&atilde;o aparecer como "Python".' 'I could not tell Windows the name Sloth. It works the same; only its notices will appear as "Python".') -ForegroundColor Yellow
+            }
+
+            # 7. Start with Windows, the Start menu shortcut, and the program itself. After the launcher, which
+            # "Start with Windows" names when it is there.
             Say (T 'Ligando "Abrir com o Windows"...' 'Turning on "Start with Windows"...')
             uv run --no-sync python -c "from sloth.win.startup import set_enabled; set_enabled(True)" | Out-Host
             if ($LASTEXITCODE -ne 0) {
                 Stop-Install (T 'n&atilde;o consegui ligar "Abrir com o Windows"' 'I could not turn on "Start with Windows"') (T 'Rode o comando de novo.' 'Run the command again.')
             }
 
-            $pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
-            if (-not (Test-Path -LiteralPath $pythonw)) {
-                Stop-Install ((T 'n&atilde;o encontrei {0}' 'I could not find {0}') -f $pythonw) (T 'Rode o comando de novo.' 'Run the command again.')
-            }
             $shortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk'
             Say (T 'Criando o atalho "Sloth" no menu Iniciar...' 'Creating the "Sloth" shortcut in the Start menu...')
             $shell = New-Object -ComObject WScript.Shell
             $link = $shell.CreateShortcut($shortcutPath)
-            $link.TargetPath = $pythonw
-            $link.Arguments = '-m sloth'
+            if ($hasLauncher) {
+                $link.TargetPath = $launcher
+                $link.Arguments = ''
+            } else {
+                $link.TargetPath = $pythonw
+                $link.Arguments = '-m sloth'
+            }
             $link.WorkingDirectory = $root
             $link.Description = T 'Sloth: l&ecirc; em voz alta o texto selecionado' 'Sloth: reads the selected text aloud'
-            # Without this the shortcut wears the icon of the program it starts, which is Python's.
-            $link.IconLocation = (Join-Path $root 'src\sloth\data\icon\sloth.ico') + ',0'
+            # Without this a shortcut to pythonw wears Python's icon.
+            $link.IconLocation = "$icon,0"
             $link.Save()
 
-            # 7. The second voice, when it was installed before: an update of Sloth updates both. Its installer runs
+            # 8. The second voice, when it was installed before: an update of Sloth updates both. Its installer runs
             # in a child because it ends with "exit". Sloth is still closed, so the card and the libraries are
             # free, and a failure there does not undo the install that just ended well.
             $voiceInstaller = Join-Path $root 'voices\chatterbox\install.ps1'
@@ -248,7 +280,11 @@
                 Say (T 'Pronto. O Sloth n&atilde;o foi aberto agora (-NoStart); abra pelo atalho "Sloth" no menu Iniciar.' 'Done. Sloth was not opened now (-NoStart); open it from the "Sloth" shortcut in the Start menu.')
             } else {
                 Say (T 'Abrindo o Sloth...' 'Opening Sloth...')
-                Start-Process -FilePath $pythonw -ArgumentList '-m', 'sloth' -WorkingDirectory $root
+                if ($hasLauncher) {
+                    Start-Process -FilePath $launcher -WorkingDirectory $root
+                } else {
+                    Start-Process -FilePath $pythonw -ArgumentList '-m', 'sloth' -WorkingDirectory $root
+                }
                 Say (T 'Pronto. O Sloth est&aacute; na bandeja, perto do rel&oacute;gio. Selecione um texto e aperte o atalho: Ctrl+Shift+Espa&ccedil;o, a menos que voc&ecirc; o tenha mudado nas configura&ccedil;&otilde;es.' 'Done. Sloth is in the tray, near the clock. Select some text and press the shortcut: Ctrl+Shift+Space, unless you changed it in the settings.')
             }
             if (-not $hasVoice) {

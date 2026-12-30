@@ -355,11 +355,13 @@ def run(tray, start: Callable[[], Callable[[], None]]) -> int:
 def main() -> int:
     logfile.set_up(paths.log_file(), sys.stderr)  # under pythonw sys.stderr is None: then only the file
     from sloth.tray import Tray
-    from sloth.win import instance
+    from sloth.win import identity, instance
 
     if not instance.acquire(paths.instance_name()):
         _log.info("another copy of Sloth is already running; this one ends")
         return 0
+    if not identity.adopt():  # before the tray icon: its notices take the name the process has by then
+        _log.warning("Windows did not take the name Sloth for this process; its notices will say Python")
     tray = Tray()
     return run(tray, lambda: _start(tray))
 

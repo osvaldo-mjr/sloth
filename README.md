@@ -29,9 +29,11 @@ Open PowerShell (the one that comes with Windows) and run:
 irm https://raw.githubusercontent.com/osvaldo-mjr/sloth/main/install.ps1 | iex
 ```
 
-The installer checks that there is an NVIDIA card and that the folder path is usable, installs `uv` if it is missing, downloads the libraries and the voice (checking each file), has the voice say one sentence on the card (without playing it), turns on **Start with Windows** (*Abrir com o Windows*), creates the **Sloth** shortcut in the Start menu and opens the program. If a step fails, it says which one and how to run it again; running it twice does no harm. If the second voice was added before, the installer updates it too; if not, it ends with the command that adds it.
+The installer checks that there is an NVIDIA card and that the folder path is usable, installs `uv` if it is missing, downloads the libraries and the voice (checking each file), has the voice say one sentence on the card (without playing it), makes `Sloth.exe` (see below), turns on **Start with Windows** (*Abrir com o Windows*), creates the **Sloth** shortcut in the Start menu and opens the program. If a step fails, it says which one and how to run it again; running it twice does no harm. If the second voice was added before, the installer updates it too; if not, it ends with the command that adds it.
 
 The program lives in `%LOCALAPPDATA%\Programs\Sloth`.
+
+Sloth is written in Python, so by itself Windows would call it "Python": in the list of apps that start with Windows, on the shortcut and on its notices. To have the name Sloth and its icon there, the installer makes `Sloth.exe`, a launcher that only opens Sloth. It is compiled on your own machine, from `src/sloth/data/launcher.cs`, with the C# compiler that comes with Windows, so no program made elsewhere is downloaded; it is not signed. If it cannot be made, or if an antivirus removes it later, Sloth works the same through `pythonw`: run the installer again to put things back. Task Manager still lists the running process as Python.
 
 If you downloaded the project and prefer to run the file, use `powershell -ExecutionPolicy Bypass -File .\install.ps1`. A stock Windows blocks `.ps1` files by default; `-ExecutionPolicy Bypass` allows this one run only and needs no administrator rights.
 
@@ -202,7 +204,8 @@ Plural: a word is also found with an `s` right after it, and is then said as its
 
 | What | Where |
 |---|---|
-| The program and its libraries | `%LOCALAPPDATA%\Programs\Sloth` (the `.venv` folder holds the libraries) |
+| The program and its libraries | `%LOCALAPPDATA%\Programs\Sloth` (the `.venv` folder holds the libraries, and `Sloth.exe` is the launcher) |
+| The name on Sloth's notices | the registry key `HKCU\Software\Classes\AppUserModelId\Sloth.Reader` |
 | The Kokoro voice (two files) | `%LOCALAPPDATA%\Sloth\models` |
 | The second voice's libraries, if you added it | `%LOCALAPPDATA%\Programs\Sloth\voices\chatterbox\.venv` |
 | The second voice's model and sample voice, if you added it | `%LOCALAPPDATA%\Sloth\models\chatterbox` (its libraries also keep `.hf` and `cuda-cache` there) |
@@ -227,7 +230,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 A stock Windows blocks `.ps1` files by default; `-ExecutionPolicy Bypass` allows this one run only and needs no administrator rights.
 
-It closes Sloth and turns off **Start with Windows** (*Abrir com o Windows*), and removes the Start menu shortcut, the voice files and the logs, the libraries, the settings, the last reading and the program's folder. What the second voice added goes too: its process if it is running, its libraries and its files. It asks nothing. Your `pronuncias.txt` file stays, and the end of its output says where it is.
+It closes Sloth and turns off **Start with Windows** (*Abrir com o Windows*), and removes the Start menu shortcut, the name on its notices, the voice files and the logs, the libraries, the settings, the last reading and the program's folder. What the second voice added goes too: its process if it is running, its libraries and its files. It asks nothing. Your `pronuncias.txt` file stays, and the end of its output says where it is.
 
 ### What uninstalling leaves
 

@@ -8,6 +8,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 dist/
+# The launcher the installer compiles, when the install is made from a checkout.
+/Sloth.exe
 build/
 *.egg-info/
 

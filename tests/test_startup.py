@@ -27,9 +27,17 @@ def fake(monkeypatch):
     return reg
 
 
-def test_command_quotes_pythonw_beside_the_interpreter():
+def test_without_the_launcher_the_command_quotes_pythonw_beside_the_interpreter(tmp_path, monkeypatch):
+    monkeypatch.setattr(startup.paths, "launcher", lambda: tmp_path / "Sloth.exe")
     expected = f'"{Path(sys.executable).with_name("pythonw.exe")}" -m sloth'
     assert startup.command() == expected
+
+
+def test_with_the_launcher_the_command_is_the_launcher_alone_so_windows_lists_sloth(tmp_path, monkeypatch):
+    launcher = tmp_path / "Sloth.exe"
+    launcher.write_bytes(b"")
+    monkeypatch.setattr(startup.paths, "launcher", lambda: launcher)
+    assert startup.command() == f'"{launcher}"'
 
 
 def test_on_and_off(monkeypatch):

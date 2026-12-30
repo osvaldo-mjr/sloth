@@ -3,11 +3,18 @@ import sys
 import winreg
 from pathlib import Path
 
+from sloth import paths
+
 _KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _NAME = "Sloth"
 
 
 def command() -> str:
+    """What Windows runs at sign-in. The launcher when it is there: Windows lists a startup app under the name of the
+    program its command opens, so pythonw would be listed as Python."""
+    launcher = paths.launcher()
+    if launcher.exists():
+        return f'"{launcher}"'
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     return f'"{pythonw}" -m sloth'
 

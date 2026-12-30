@@ -47,6 +47,13 @@ def chatterbox_program_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "voices" / "chatterbox"
 
 
+def launcher() -> Path:
+    """Sloth.exe, which the installer compiles into the project's folder: what Windows is told to open, so that it
+    shows Sloth's name and icon and not Python's. Not there when the installer found no compiler, or in a checkout
+    that was never installed."""
+    return Path(__file__).resolve().parents[2] / "Sloth.exe"
+
+
 def chatterbox_weights_dir() -> Path:
     """The second voice's weights and its reference clip. Not created here: without the voice there is no folder."""
     return models_dir() / "chatterbox"

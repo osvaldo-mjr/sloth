@@ -88,6 +88,11 @@ function Uninstall-Sloth {
     }
     if ($hadStartup -and $startupGone) { $removed.Add((T '"Abrir com o Windows" foi desligado' '"Start with Windows" was turned off')) }
 
+    # What the installer made so that Windows says Sloth and not Python: the name on the notices, one key of the
+    # current user's, and the launcher, which an install made from a checkout would otherwise keep.
+    Remove-Path 'HKCU:\Software\Classes\AppUserModelId\Sloth.Reader' (T 'o nome do Sloth nos avisos do Windows' 'the name Sloth on Windows notices') $removed $left
+    Remove-Path (Join-Path $root 'Sloth.exe') (T 'o Sloth.exe' 'Sloth.exe') $removed $left
+
     Remove-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sloth.lnk') (T 'o atalho "Sloth" do menu Iniciar' 'the "Sloth" shortcut in the Start menu') $removed $left
     Remove-Path (Join-Path $env:LOCALAPPDATA 'Sloth') (T 'os arquivos de voz, também os da Chatterbox se ela estava instalada, e os registros de funcionamento (a pasta %LOCALAPPDATA%\Sloth)' 'the voice files, Chatterbox''s too if it was installed, and the logs (the folder %LOCALAPPDATA%\Sloth)') $removed $left
     # Before the project folder, and by itself: an install made from a checkout keeps that folder.
