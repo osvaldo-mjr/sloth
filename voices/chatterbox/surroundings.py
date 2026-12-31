@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """What both programs of this folder settle before any library is imported: their two arguments, a stdout that only
-they write to, and libraries that ask nothing of the network and keep their files in the weights folder."""
+they write to, libraries that ask nothing of the network and keep their files in the weights folder, and Microsoft's
+C++ runtime loaded from the environment."""
 
 import argparse
 import os
@@ -8,6 +9,8 @@ import sys
 import warnings
 from pathlib import Path
 from typing import BinaryIO
+
+import cpp_runtime
 
 
 def arguments(description: str, argv: list[str] | None = None) -> argparse.Namespace:
@@ -41,6 +44,7 @@ def keep_inside(weights: Path) -> None:
 def load_voice(options: argparse.Namespace):
     """The voice's `speak`. The libraries are imported here and not before."""
     keep_inside(options.weights)
+    cpp_runtime.load()  # a new Windows lacks what PyTorch's libraries are built against
     # Two libraries announce, at every load, changes planned for versions this program is locked away from. In the
     # installer's window those lines read like a failure, and they are not one.
     warnings.filterwarnings("ignore", category=FutureWarning)

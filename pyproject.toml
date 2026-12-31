@@ -12,6 +12,8 @@ dependencies = [
     "sounddevice>=0.5",
     "pystray>=0.19",
     "pillow>=10",
+    # Microsoft's C++ runtime, which onnxruntime and espeak-ng need and a new Windows lacks: `win/cpp_runtime.py`.
+    "msvc-runtime>=14.44",
 ]
 
 [dependency-groups]

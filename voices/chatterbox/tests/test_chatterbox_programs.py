@@ -8,16 +8,31 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 FOLDER = Path(__file__).resolve().parents[1]
 
 # Runs one of the programs with a voice that prints, from Python and past it, and that needs no library.
 STAND_IN = """
-import os, runpy, sys, types
+import ctypes, os, runpy, sys, types
 import numpy
+
+def home_of(library):
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+    kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+    kernel32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint]
+    handle = kernel32.GetModuleHandleW(library)
+    if not handle:
+        return "not loaded"
+    path = ctypes.create_unicode_buffer(1024)
+    kernel32.GetModuleFileNameW(handle, path, 1024)
+    return os.path.dirname(path.value)
 
 def load(weights, reference):
     kept = {name: os.environ[name] for name in ("HF_HOME", "HF_HUB_OFFLINE", "CUDA_CACHE_PATH")}
     print("loading", reference.name, kept, flush=True)
+    print("runtime", {library: home_of(library) for library in ("msvcp140.dll", "vcomp140.dll")}, flush=True)
     os.write(1, b"from C\\n")
     def speak(text, language, speed):
         print("speaking")
@@ -54,6 +69,15 @@ def test_the_libraries_are_kept_inside_the_weights_folder(tmp_path):
     ended = start("worker.py", tmp_path)
     kept = {"HF_HOME": str(tmp_path / ".hf"), "HF_HUB_OFFLINE": "1", "CUDA_CACHE_PATH": str(tmp_path / "cuda-cache")}
     assert repr(kept).encode() in ended.stderr
+
+
+@pytest.mark.parametrize("program", ["worker.py", "check.py"])
+def test_microsofts_runtime_is_the_environments_own_by_the_time_the_voice_is_imported(program, tmp_path):
+    """A new Windows has no `vcomp140.dll` and only the `msvcp140.dll` of 2015: the libraries must find these loaded."""
+    ended = start(program, tmp_path)
+    assert ended.returncode == 0, ended.stderr
+    ours = {"msvcp140.dll": sys.prefix, "vcomp140.dll": sys.prefix}
+    assert f"runtime {ours!r}".encode() in ended.stderr, ended.stderr
 
 
 def test_a_worker_whose_weights_are_missing_says_so(tmp_path):

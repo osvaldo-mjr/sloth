@@ -13,6 +13,8 @@ dependencies = [
     # Named here only so that they are taken from PyTorch's index, which has the builds for the video card.
     "torch==2.6.0",
     "torchaudio==2.6.0",
+    # Microsoft's C++ runtime, which PyTorch's libraries need and a new Windows lacks: `cpp_runtime.py`.
+    "msvc-runtime>=14.44",
 ]
 
 [tool.uv]

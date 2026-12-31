@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [manifest]
@@ -120,6 +120,16 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/6b/ef/b58dedba0a1417f16352352787fbcfcbaa0b907e284c2ea3ebaf5541109a/kokoro_onnx-0.6.1.tar.gz", hash = "sha256:7bbdb66dd53775f71088a99999a9aefdad240740daf54cb09410d8bb1e294e35", size = 69799, upload-time = "2026-08-19T00:40:37.021Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/e1/a27e5a70a525a5ee1fd5357596f07b724d02ff317f134e86cb6e3d9db968/kokoro_onnx-0.6.1-py3-none-any.whl", hash = "sha256:50c8de4950d601df41428ee5462a48c8a78bef441bf671f2492e070ef44d8a32", size = 26084, upload-time = "2026-08-19T00:40:35.746Z" },
+]
+
+[[package]]
+name = "msvc-runtime"
+version = "14.51.36231"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fb/68/6918dd30455b8a218c6242a60c8907b444eb40544e4cd7c2695db148acd6/msvc_runtime-14.51.36231-cp312-cp312-win32.whl", hash = "sha256:bc4f0a057679577d9ab584c5245788887838b017e8491e6b570c395db3f42e57", size = 2051645, upload-time = "2026-10-22T14:39:30.558Z" },
+    { url = "https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl", hash = "sha256:89f70d1a37bb64164cdb09d02dd82d6b1400e1310be2995b4ed5a9f23efe2222", size = 2052033, upload-time = "2026-10-22T14:39:32.106Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/45/040bef8f1c3e0e8ec10f7a3fae802bc9f14892201e579734ae04b8f85155/msvc_runtime-14.51.36231-cp312-cp312-win_arm64.whl", hash = "sha256:348e6adaa9a9e3b41fcd6e7bf2990da266d8f5bc6a1aaed9dab201c2c0f2d748", size = 3467857, upload-time = "2026-10-22T14:48:59.815Z" },
 ]
 
 [[package]]
@@ -447,6 +457,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "kokoro-onnx" },
+    { name = "msvc-runtime" },
     { name = "onnxruntime-gpu", extra = ["cuda", "cudnn"] },
     { name = "pillow" },
     { name = "pystray" },
@@ -461,6 +472,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "kokoro-onnx", specifier = "==0.6.1" },
+    { name = "msvc-runtime", specifier = ">=14.44" },
     { name = "onnxruntime-gpu", extras = ["cuda", "cudnn"], specifier = "==1.32.0" },
     { name = "pillow", specifier = ">=10" },
     { name = "pystray", specifier = ">=0.19" },
